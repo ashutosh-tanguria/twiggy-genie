@@ -1,0 +1,114 @@
+name: Twiggy Genie CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend-and-deterministic-evals:
+    name: Backend Lint, PostgreSQL Tests & 100-Scenario Stress
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: twiggy
+          POSTGRES_PASSWORD: twiggy_ci_password
+          POSTGRES_DB: twiggy_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      DATABASE_URL: postgresql+psycopg://twiggy:twiggy_ci_password@127.0.0.1:5432/twiggy_ci
+      JWT_SECRET: ci-deterministic-test-secret-not-used-in-production-32chars
+      LLM_PROVIDER: openrouter
+      LLM_MODEL: nvidia/nemotron-3.5-lightning
+      LLM_API_KEY: ""
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.lock
+
+      - name: Verify dataset integrity (SHA-256)
+        run: python scripts/download_dataset.py
+
+      - name: Run Ruff lint
+        run: ruff check backend migrations scripts evals
+
+      - name: Run Alembic migrations & seed catalogue
+        run: |
+          alembic upgrade head
+          python scripts/seed.py
+
+      - name: Run PostgreSQL backend & security test suite
+        run: pytest -v backend/tests
+
+      - name: Run 100-scenario deterministic safety & optimizer stress suite
+        run: python evals/stress_suite.py --mode deterministic
+
+      - name: Static secret hygiene scan
+        run: |
+          python -c "
+          import pathlib, re, sys
+          pats = [re.compile(r'sk-or-v1-[A-Za-z0-9]{16,}'), re.compile(r'AIzaSy[A-Za-z0-9_-]{20,}'), re.compile(r'gsk_[A-Za-z0-9]{20,}')]
+          hits = []
+          for p in pathlib.Path('.').rglob('*'):
+              if any(x in p.parts for x in ('.git', '.venv', 'node_modules', '.next')) or not p.is_file():
+                  continue
+              if p.name in ('test_release_engineering.py',):
+                  continue
+              txt = p.read_text(errors='ignore')
+              for pat in pats:
+                  if pat.search(txt):
+                      hits.append(str(p))
+          if hits:
+              print('SECRET_MATCH:', hits)
+              sys.exit(1)
+          print('Secret hygiene scan passed (0 real credentials detected).')
+          "
+
+  frontend-build:
+    name: Frontend Typecheck & Production Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Next.js production build
+        run: npm run build

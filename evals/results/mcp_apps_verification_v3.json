@@ -1,0 +1,57 @@
+{
+  "base_url": "http://127.0.0.1:8000",
+  "mcp_endpoint": "http://127.0.0.1:8000/mcp",
+  "verification_levels": {
+    "resource_discovery_verified": true,
+    "resource_retrieval_verified": true,
+    "sandbox_csp_and_zero_secrets_verified": true,
+    "tool_ui_association_verified": true,
+    "structured_fallback_verified": true,
+    "scoped_token_enforcement_verified": true,
+    "external_desktop_gui_host_verified": false,
+    "external_desktop_gui_host_note": "Verified programmatically with official Python MCP SDK streamable_http_client. Interactive rendering inside external desktop GUI hosts (MCP Inspector UI / Claude Desktop / Cursor) must be confirmed manually after public HTTPS deployment."
+  },
+  "resources": {
+    "ui://twiggy-genie/recommendations": {
+      "mime_type": "text/html;profile=mcp-app",
+      "bytes": 2299,
+      "has_host_postmessage_protocol": true,
+      "zero_embedded_credentials_or_external_urls": true,
+      "strict_empty_csp": true
+    },
+    "ui://twiggy-genie/meal-plan": {
+      "mime_type": "text/html;profile=mcp-app",
+      "bytes": 2293,
+      "has_host_postmessage_protocol": true,
+      "zero_embedded_credentials_or_external_urls": true,
+      "strict_empty_csp": true
+    },
+    "ui://twiggy-genie/cart": {
+      "mime_type": "text/html;profile=mcp-app",
+      "bytes": 2266,
+      "has_host_postmessage_protocol": true,
+      "zero_embedded_credentials_or_external_urls": true,
+      "strict_empty_csp": true
+    },
+    "ui://twiggy-genie/preview": {
+      "mime_type": "text/html;profile=mcp-app",
+      "bytes": 2298,
+      "has_host_postmessage_protocol": true,
+      "zero_embedded_credentials_or_external_urls": true,
+      "strict_empty_csp": true
+    },
+    "ui://twiggy-genie/tracking": {
+      "mime_type": "text/html;profile=mcp-app",
+      "bytes": 2295,
+      "has_host_postmessage_protocol": true,
+      "zero_embedded_credentials_or_external_urls": true,
+      "strict_empty_csp": true
+    }
+  },
+  "tool_ui_links": {
+    "search_restaurants": "ui://twiggy-genie/recommendations",
+    "view_cart": "ui://twiggy-genie/cart",
+    "preview_order": "ui://twiggy-genie/preview",
+    "track_order": "ui://twiggy-genie/tracking"
+  }
+}

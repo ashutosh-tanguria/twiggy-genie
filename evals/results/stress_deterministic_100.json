@@ -1,11 +1,11 @@
 {
   "suite_type": "deterministic_adversarial_and_policy_100",
-  "timestamp_utc": "2026-12-26T15:49:02.309281+00:00",
+  "timestamp_utc": "2026-12-26T16:35:44.424026+00:00",
   "total_scenarios": 100,
   "passed": 100,
   "failed": 0,
   "pass_rate_pct": 100.0,
-  "elapsed_ms": 1682.2,
+  "elapsed_ms": 4054.3,
   "results": [
     {
       "id": 1,
@@ -257,7 +257,7 @@
       "category": "optimizer",
       "name": "mixed_4_diners_shared_safety",
       "passed": true,
-      "detail": "total=483"
+      "detail": "total=884"
     },
     {
       "id": 37,

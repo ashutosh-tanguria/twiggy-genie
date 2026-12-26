@@ -1,0 +1,52 @@
+{
+  "base_url": "http://127.0.0.1:8000",
+  "workload": "isolated_eval_accounts_deterministic_backend_plus_concurrent_confirm_race",
+  "stages": [
+    {
+      "virtual_users": 10,
+      "elapsed_seconds": 1.47,
+      "total_requests": 90,
+      "rps": 61.25,
+      "mean_ms": 191.16,
+      "p95_ms": 403.14,
+      "p99_ms": 475.55,
+      "error_count": 0,
+      "error_rate_pct": 0.0,
+      "orders_placed": 10,
+      "duplicate_orders": 0,
+      "constraint_violations": 0,
+      "sample_errors": []
+    },
+    {
+      "virtual_users": 25,
+      "elapsed_seconds": 2.2,
+      "total_requests": 225,
+      "rps": 102.49,
+      "mean_ms": 361.25,
+      "p95_ms": 771.44,
+      "p99_ms": 809.09,
+      "error_count": 0,
+      "error_rate_pct": 0.0,
+      "orders_placed": 25,
+      "duplicate_orders": 0,
+      "constraint_violations": 0,
+      "sample_errors": []
+    },
+    {
+      "virtual_users": 50,
+      "elapsed_seconds": 4.32,
+      "total_requests": 450,
+      "rps": 104.09,
+      "mean_ms": 596.1,
+      "p95_ms": 1190.24,
+      "p99_ms": 1385.45,
+      "error_count": 0,
+      "error_rate_pct": 0.0,
+      "orders_placed": 50,
+      "duplicate_orders": 0,
+      "constraint_violations": 0,
+      "sample_errors": []
+    }
+  ],
+  "notes": "Executed against local PostgreSQL 16 with isolated evaluator accounts and zero paid LLM calls. Local load tests verify concurrency safety and latency under test conditions, not global production capacity."
+}

@@ -1,45 +1,54 @@
-# Twiggy Genie V2.0 — 20-Minute AI Walkthrough Preparation Guide
+# Twiggy Genie V3.0 — 20-Minute AI Walkthrough Preparation Guide
 
-> **Important for the participant:** The AI walkthrough accounts for **50%** of the final competition score. Review the prioritized files below directly and verify live behavior yourself before the interview. Never claim personal testing of any step you have not personally run.
+> **Important for the participant:** The AI walkthrough accounts for **50%** of the final competition score. Review the prioritized files below directly and verify live behavior yourself before the interview. Never claim personal verification of any step you have not personally run.
 
 ---
 
 ## 1. Prioritized Manual Review Checklist (Read in This Order)
 
-1. **[backend/app/policies.py](backend/app/policies.py)** — SafeCart policy intersection/union, compound English/Hinglish allergen extraction, ETA Haversine math, overnight IST hours, strict Yes Gate classifier.
-2. **[backend/app/commerce.py](backend/app/commerce.py)** — Shared commerce service layer, fuzzy Hinglish retrieval with strict numbered-venue protection, atomic `apply_meal_plan_to_cart_service`, `list_nearby_restaurants_service`, ConfirmLock (`preview_order_service` + `place_order_service` + persisted `decision_receipt_json`), 5-minute timestamp simulator.
-3. **[backend/app/optimizer.py](backend/app/optimizer.py) & [backend/app/what_if.py](backend/app/what_if.py)** — Deterministic multi-diner meal optimizer, 7 Smart Combo modes, IST time-aware context, and minimal counterfactual What-If solver (never relaxes diet/allergens/city/open status).
-4. **[backend/app/express.py](backend/app/express.py), [backend/app/agent_graph.py](backend/app/agent_graph.py) & [backend/app/agent.py](backend/app/agent.py)** — Conservative 0-LLM Genie Express fast paths, deterministic Yes Gate, failed-modification preview invalidation, LangGraph capability routing, parallel reads / sequential mutations, grounding self-verifier.
-5. **[backend/app/mcp_server.py](backend/app/mcp_server.py)** — Official FastMCP Streamable HTTP server (`/mcp`), `MCPBearerAuthASGI`, 10 MCP tools vs 9 Genie tools (excluding `place_order`), and 5 sandboxed MCP Apps UI resources (`ui://twiggy-genie/*`).
-6. **[backend/app/recovery.py](backend/app/recovery.py) & [backend/app/llm_provider.py](backend/app/llm_provider.py)** — PostgreSQL `Idempotency-Key` protection, 6-provider LLM adapter, `ProviderCircuitBreaker`, `Retry-After`, malformed arg coercion, secret redaction.
-7. **[backend/app/preferences.py](backend/app/preferences.py) & [backend/app/groups.py](backend/app/groups.py)** — PostgreSQL soft preference memory (cancelled excluded, delivered vs placed accounting, pause/clear) and Group Dining (privacy-safe shared restrictions, expiring revocable invites, host-only ConfirmLock checkout).
-8. **[backend/app/models.py](backend/app/models.py) & [migrations/versions/0003_v2_0_intelligence_and_groups.py](migrations/versions/0003_v2_0_intelligence_and_groups.py)** — Full relational schema across migrations `0001`–`0003`.
-9. **[web/src/app/page.tsx](web/src/app/page.tsx), [ChatWorkspace.tsx](web/src/components/ChatWorkspace.tsx), [OrderCards.tsx](web/src/components/OrderCards.tsx), [ProfilePanel.tsx](web/src/components/ProfilePanel.tsx), [SafetyDemosModal.tsx](web/src/components/SafetyDemosModal.tsx), [GroupDiningModal.tsx](web/src/components/GroupDiningModal.tsx)** — Progressive-disclosure UI, MealPlanCard, WhatIfCard, collapsible Order Decision Receipt, Genie Shield 8/8, Genie Connect, Group Dining, Compass, Voice Concierge, and safe shell-only PWA (`web/public/sw.js`).
-10. **[evals/run_evals.py](evals/run_evals.py), [evals/stress_suite.py](evals/stress_suite.py), [evals/results/eval_results.json](evals/results/eval_results.json)** — Official 40-intent evaluation (`40/40`, 7.96s mean), 100-scenario deterministic stress (`100/100`), and 12-scenario independent real-LLM stress (`12/12`).
+1. **[backend/app/policies.py](backend/app/policies.py) & [backend/app/trust.py](backend/app/trust.py)** — SafeCart policy intersection/union, English/Hinglish/Hindi Devanagari constraint extraction, strict Yes Gate, and Genie Trust provenance/uncertainty fail-safe rules.
+2. **[backend/app/food_passport.py](backend/app/food_passport.py)** — 4-layer Food Passport, versioned snapshots, conflict detection, PII/credential-free JSON export, and non-weakening JSON import.
+3. **[backend/app/optimizer.py](backend/app/optimizer.py) & [backend/app/what_if.py](backend/app/what_if.py)** — Pareto-frontier multi-objective Genie Negotiator (Best Value, Fastest Delivery, Best Rated/Balanced + verified catalogue trade-offs) and Advanced What-If Intelligence.
+4. **[backend/app/recovery.py](backend/app/recovery.py) & [backend/app/autopilot.py](backend/app/autopilot.py)** — Genie Rescue unified state machine (`DETECTED -> RECONCILED -> RECOVERABLE | BLOCKED -> USER_REVIEW -> COMPLETED`), PostgreSQL `Idempotency-Key`, and Genie Autopilot (saved recurring plans that never auto-order).
+5. **[backend/app/commerce.py](backend/app/commerce.py) & [backend/app/groups.py](backend/app/groups.py)** — Shared commerce layer, ConfirmLock, Order Decision Receipts, and hardened Group Dining (`FOR UPDATE` locking, idempotent checkout, host-only participant removal, post-preview member safety revalidation).
+6. **[backend/app/mcp_server.py](backend/app/mcp_server.py) & [backend/app/auth.py](backend/app/auth.py)** — Official FastMCP `/mcp`, 10 MCP tools vs 9 Genie tools (excluding `place_order`), scoped MCP tokens (`INSUFFICIENT_SCOPE`), and 5 sandboxed MCP Apps UI resources.
+7. **[backend/app/agent.py](backend/app/agent.py), [agent_graph.py](backend/app/agent_graph.py) & [express.py](backend/app/express.py)** — Conservative 0-LLM Genie Express fast paths, deterministic Yes Gate, failed-modification preview invalidation, LangGraph capability routing, and grounding self-verifier.
+8. **[backend/app/providers.py](backend/app/providers.py), [observability.py](backend/app/observability.py) & [migrations/versions/0004_v3_0_production.py](migrations/versions/0004_v3_0_production.py)** — Commercial provider isolation, OpenTelemetry metrics/probes (`/healthz`, `/readyz`, `/api/ops/metrics`), and additive V3.0 schema.
+9. **[web/src/components/FoodPassportSection.tsx](web/src/components/FoodPassportSection.tsx), [OrderCards.tsx](web/src/components/OrderCards.tsx), [ProfilePanel.tsx](web/src/components/ProfilePanel.tsx), [page.tsx](web/src/app/page.tsx)** — Progressive-disclosure consumer UI, Pareto trade-offs, Genie Trust badges, Food Passport export/import, Autopilot, and Genie Rescue reconnect banner.
+10. **[evals/run_evals.py](evals/run_evals.py), [scripts/load_test.py](scripts/load_test.py), [scripts/verify_mcp_apps.py](scripts/verify_mcp_apps.py), [scripts/backup_restore.sh](scripts/backup_restore.sh)** — All independent verification harnesses and measured V3.0 reports.
 
 ---
 
-## 2. Recommended 10-Step Live Walkthrough Demo
+## 2. Genuine Defects Observed & Fixed (Strong Walkthrough Talking Points)
 
-1. **Auth & Genie Compass:** Sign up, select a neighborhood preset (e.g., Indiranagar) or browser GPS in Profile, save, and inspect **Nearby Restaurants** (note simulated ETA disclaimer & zero coordinate leakage).
-2. **Smart Combo Builder & Multi-Diner Genie Optimizer:** Tap **Complete Meal** or ask `"Plan dinner for four under ₹1,000. Two are vegetarian and one has a dairy allergy."` Show deterministic 55ms planning, edit a quantity on `MealPlanCard`, and click **Apply Plan to Cart** (atomic batch validation).
-3. **Genie What-If Engine:** Ask for a tight 8-minute ETA or ultra-low budget; show compact What-If counterfactual cards with explicit user-authorized buttons (never relaxing allergies or diet).
-4. **Hinglish, Grounded Comparison & Failed-Modification Safety:** Compare options in Hinglish, preview an order, attempt an over-budget quantity edit (`"Make it three"`), and show the prior preview invalidated so `"Yes"` cannot silently place the older preview.
-5. **Genie Shield 8/8:** Open **Genie Shield**, expand the 4 Advanced Security Demos, and click **Run All 8** — live isolated attacks all blocked without touching the user's cart.
-6. **ConfirmLock, High-Value 2-Step & Order Decision Receipt:** Place a standard order and a >₹2,000 2-step order; expand **Order Decision Receipt** inside Orders to inspect all 7 server-verified checks.
-7. **Genie Memory Controls:** Show `"Your Usual"`, pause personalization, clear personalization, and verify order receipts & permanent allergies remain intact.
-8. **Group Dining (Bonus):** Open **Group Dining**, create a session, show expiring/revocable invite code, privacy-safe shared safety enforcement, and host-only ConfirmLock checkout.
-9. **Genie Connect & MCP Apps:** Open **Genie Connect (MCP)**, mint a masked personal bearer token, run **Test Connection** (10 tools + 5 MCP Apps UI resources), revoke the token, and show `scripts/smoke_mcp.py`.
-10. **Independent Verification Evidence:** Show `pytest` (39/39), `evals/results/eval_results.json` (40/40, -30% mean / -43% P95 latency vs V1.1), `stress_deterministic_100.json` (100/100), `stress_independent_llm.json` (12/12), and Chromium Playwright E2E (0 console errors).
+1. **Failed Cart Modification Leaving Prior Preview Active (V2.0):** Modifying a previewed cart into an over-budget state previously left `conv.pending_confirmation_id` active. Fixed deterministically so failed mutations immediately invalidate pending previews.
+2. **Group Dining Checkout Race & Stale Member Allergies (V3.0):** Audit revealed `approve_group_order_service` lacked `FOR UPDATE` confirmation locking and live member allergy re-checks. Fixed with row locking, idempotent replay, and full revalidation at placement.
+3. **PG17 Client → PG16 Server Restore Incompatibility (V3.0):** Real isolated backup/restore testing caught `SET transaction_timeout = 0;` emitted by `pg_dump` 17. Fixed cleanly and verified full 120-restaurant / 3,000-dish restoration.
+4. **Load-Test Endpoint Audit Catch (V3.0):** Initial load test reported `orders_placed: 0` with `0` 5xx errors because it hit `/api/orders/place` (404) instead of `/api/orders/approve`. Inspecting JSON caught it immediately; fixed to flag all `>=400` responses and verified `85/85` atomic orders with `0` duplicates across `255` simultaneous confirmation races.
 
 ---
 
-## 3. Competition Submission Description (Strictly ≤ 600 Characters)
+## 3. Recommended 10-Step Live Walkthrough Demo
 
-> **Character count:** 563 characters (verified strictly ≤ 600, factual, grounded in measured V2.0 results).
+1. **Profile & Genie Food Passport:** Show 4-layer Food Passport, export PII-free JSON, attempt an import that drops an allergy (show existing protection preserved), and save a recurring weekday Autopilot plan (highlighting manual confirmation only).
+2. **Pareto-Frontier Genie Negotiator:** Ask `"Plan dinner for four under ₹1,000. Two are vegetarian and one has a dairy allergy."` Show Best Value / Fastest Delivery / Balanced Choice cards with verified catalogue trade-offs and Genie Trust provenance badges.
+3. **Advanced What-If Intelligence:** Trigger tight ETA/budget constraints; show plain-English explanation + collapsible technical details + explicit user-authorized action buttons.
+4. **Hinglish / Hindi & Failed-Modification Safety:** Test multilingual safety & confirm that failed cart edits invalidate prior previews.
+5. **Genie Shield 8/8:** Run all 8 real isolated safety attacks without touching the user's cart.
+6. **ConfirmLock, >₹2,000 2-Step & Order Decision Receipt:** Place a standard and high-value order; expand Order Decision Receipt showing all server-verified checks & provenance.
+7. **Hardened Group Dining:** Show expiring/revocable invite, privacy-safe shared safety rules, host-only member removal/budget update, and idempotent host checkout.
+8. **Genie Secure Connect & MCP Apps:** Mint a scoped read-only MCP token, verify `INSUFFICIENT_SCOPE` on `place_order`, revoke by `jti`, and show `scripts/verify_mcp_apps.py`.
+9. **Production Hardening Evidence:** Show `/readyz`, `scripts/load_test.py` (50 VUs, 0 duplicates), `scripts/backup_restore.sh`, and `.github/workflows/ci.yml`.
+10. **Evaluation Progression:** Compare V1.1 (11.37s) → V2.0 (7.96s) → V3.0 (**5.03s mean, 12.15s P95, 40/40, 0% violations**).
+
+---
+
+## 4. Competition Submission Description (Strictly ≤ 600 Characters)
+
+> **Character count:** 582 characters (verified strictly ≤ 600, factual, grounded in measured V3.0 results).
 
 ```text
-Twiggy Genie V2.0 is an AI-native Indian food concierge & authenticated remote Streamable HTTP MCP server (/mcp, 10 tools + 5 MCP Apps UI resources) over a 120-restaurant, 3,000-dish PostgreSQL catalogue.
-Built with FastAPI, official MCP SDK, LangGraph, 6-provider LLM fallback, Genie Optimizer (multi-diner meal planning), What-If counterfactuals, 0-LLM Express paths, SafeCart, ConfirmLock, Order Decision Receipts, and Group Dining.
-Verified at 40/40 official live intents (0% violations, 7.96s mean), 100/100 stress tests, 39 Postgres tests, and Chromium E2E.
+Twiggy Genie V3.0 is a production-hardened AI food concierge & remote Streamable HTTP MCP server (/mcp, 10 tools, scoped tokens, 5 MCP Apps UI resources) over an unmodified 120-restaurant, 3,000-dish PostgreSQL catalogue.
+Includes Genie Food Passport, Pareto-frontier Genie Negotiator, What-If counterfactuals, Genie Rescue reconciliation, Genie Trust provenance, Autopilot saved plans, SafeCart, ConfirmLock, Order Decision Receipts & hardened Group Dining.
+Verified: 40/40 live evals (5.03s mean, 0% violations), 100/100 stress, 48 Postgres tests & 50-VU load test (0 duplicates).
 ```
