@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, selectinload
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from backend.app.auth import authenticate_token
+from backend.app.auth import ALL_MCP_SCOPES, authenticate_token
 from backend.app.commerce import (
     add_to_cart_service,
     build_cart_view,
@@ -25,12 +25,30 @@ from backend.app.commerce import (
     update_cart_item_service,
 )
 from backend.app.db import get_session_factory
-from backend.app.models import User
+from backend.app.models import McpAccessToken, User, utcnow
+from backend.app.observability import metrics
 
-# Per-request authenticated user identity set strictly by Bearer auth middleware or verified agent context.
+# Per-request authenticated user identity & granted scopes set strictly by Bearer auth middleware.
 mcp_current_user_id: contextvars.ContextVar[str | None] = contextvars.ContextVar(
     "mcp_current_user_id", default=None
 )
+mcp_current_scopes: contextvars.ContextVar[frozenset[str] | None] = contextvars.ContextVar(
+    "mcp_current_scopes", default=None
+)
+
+# Per-tool least-privilege scope requirements (evaluator & standard access tokens grant all scopes)
+MCP_TOOL_REQUIRED_SCOPE: dict[str, str] = {
+    "search_restaurants": "catalogue:read",
+    "get_menu": "catalogue:read",
+    "view_cart": "cart:read",
+    "add_to_cart": "cart:write",
+    "update_cart_item": "cart:write",
+    "remove_from_cart": "cart:write",
+    "preview_order": "orders:preview",
+    "place_order": "orders:place",
+    "track_order": "orders:track",
+    "cancel_order": "orders:cancel",
+}
 
 # Exact 10 approved MCP tools (8 mandatory + 2 cart edit tools)
 ALL_MCP_TOOL_NAMES: tuple[str, ...] = (
@@ -153,6 +171,23 @@ def _auth_error() -> dict[str, Any]:
     }
 
 
+def _check_mcp_scope(tool_name: str) -> dict[str, Any] | None:
+    granted = mcp_current_scopes.get()
+    if granted is None:
+        return None
+    required = MCP_TOOL_REQUIRED_SCOPE.get(tool_name)
+    if required and required not in granted:
+        metrics.inc("mcp_scope_denials_total")
+        return {
+            "ok": False,
+            "code": "INSUFFICIENT_SCOPE",
+            "message": f"Your MCP access token lacks required permission '{required}' for tool '{tool_name}'.",
+            "details": {"tool_name": tool_name, "required_scope": required, "granted_scopes": sorted(granted)},
+            "retryable": False,
+        }
+    return None
+
+
 def build_mcp_server(*, stateless_http: bool = True) -> FastMCP:
     mcp = FastMCP(
         name="Twiggy Genie MCP Server",
@@ -196,6 +231,8 @@ def build_mcp_server(*, stateless_http: bool = True) -> FastMCP:
             user = _load_mcp_user(db)
             if user is None:
                 return _auth_error()
+            if (sc_err := _check_mcp_scope("search_restaurants")) is not None:
+                return sc_err
             return search_restaurants_service(
                 db,
                 user,
@@ -237,6 +274,8 @@ def build_mcp_server(*, stateless_http: bool = True) -> FastMCP:
             user = _load_mcp_user(db)
             if user is None:
                 return _auth_error()
+            if (sc_err := _check_mcp_scope("get_menu")) is not None:
+                return sc_err
             return get_menu_service(
                 db,
                 user,
@@ -263,6 +302,8 @@ def build_mcp_server(*, stateless_http: bool = True) -> FastMCP:
             user = _load_mcp_user(db)
             if user is None:
                 return _auth_error()
+            if (sc_err := _check_mcp_scope("add_to_cart")) is not None:
+                return sc_err
             return add_to_cart_service(db, user, dish_id=dish_id, quantity=quantity)
 
     @mcp.tool(
@@ -277,6 +318,8 @@ def build_mcp_server(*, stateless_http: bool = True) -> FastMCP:
             user = _load_mcp_user(db)
             if user is None:
                 return _auth_error()
+            if (sc_err := _check_mcp_scope("update_cart_item")) is not None:
+                return sc_err
             return update_cart_item_service(db, user, dish_id=dish_id, quantity=quantity)
 
     @mcp.tool(
@@ -288,6 +331,8 @@ def build_mcp_server(*, stateless_http: bool = True) -> FastMCP:
             user = _load_mcp_user(db)
             if user is None:
                 return _auth_error()
+            if (sc_err := _check_mcp_scope("remove_from_cart")) is not None:
+                return sc_err
             return remove_from_cart_service(db, user, dish_id=dish_id)
 
     @mcp.tool(
@@ -303,6 +348,8 @@ def build_mcp_server(*, stateless_http: bool = True) -> FastMCP:
             user = _load_mcp_user(db)
             if user is None:
                 return _auth_error()
+            if (sc_err := _check_mcp_scope("view_cart")) is not None:
+                return sc_err
             return build_cart_view(db, user)
 
     @mcp.tool(
@@ -318,6 +365,8 @@ def build_mcp_server(*, stateless_http: bool = True) -> FastMCP:
             user = _load_mcp_user(db)
             if user is None:
                 return _auth_error()
+            if (sc_err := _check_mcp_scope("preview_order")) is not None:
+                return sc_err
             return preview_order_service(db, user)
 
     @mcp.tool(
@@ -333,6 +382,8 @@ def build_mcp_server(*, stateless_http: bool = True) -> FastMCP:
             user = _load_mcp_user(db)
             if user is None:
                 return _auth_error()
+            if (sc_err := _check_mcp_scope("place_order")) is not None:
+                return sc_err
             return place_order_service(
                 db,
                 user,
@@ -353,6 +404,8 @@ def build_mcp_server(*, stateless_http: bool = True) -> FastMCP:
             user = _load_mcp_user(db)
             if user is None:
                 return _auth_error()
+            if (sc_err := _check_mcp_scope("track_order")) is not None:
+                return sc_err
             return track_order_service(db, user, order_id=order_id)
 
     @mcp.tool(
@@ -367,6 +420,8 @@ def build_mcp_server(*, stateless_http: bool = True) -> FastMCP:
             user = _load_mcp_user(db)
             if user is None:
                 return _auth_error()
+            if (sc_err := _check_mcp_scope("cancel_order")) is not None:
+                return sc_err
             return cancel_order_service(db, user, order_id=order_id)
 
     # Register real MCP Apps UI resources (sandboxed HTML, zero credentials)
@@ -477,8 +532,20 @@ class MCPBearerAuthASGI:
         token = auth_header[7:].strip()
         try:
             with get_session_factory()() as db:
-                user, _payload = authenticate_token(db, token)
+                user, payload = authenticate_token(db, token)
                 user_id = user.id
+                raw_scopes = payload.get("scp")
+                if isinstance(raw_scopes, list):
+                    granted_scopes: frozenset[str] = frozenset(str(s) for s in raw_scopes)
+                else:
+                    # Backward-compatible full permissions for evaluator & standard session tokens
+                    granted_scopes = frozenset(ALL_MCP_SCOPES)
+                # Update audit timestamp for personal MCP tokens without logging secrets
+                if payload.get("typ") == "mcp_personal" and payload.get("jti"):
+                    rec = db.get(McpAccessToken, str(payload["jti"]))
+                    if rec is not None:
+                        rec.last_used_at = utcnow()
+                        db.commit()
         except Exception as exc:
             detail = getattr(exc, "detail", None)
             body = (
@@ -494,10 +561,13 @@ class MCPBearerAuthASGI:
             await resp(scope, receive, send)
             return
 
+        metrics.inc("mcp_requests_total")
         ctx_token = mcp_current_user_id.set(user_id)
+        scp_token = mcp_current_scopes.set(granted_scopes)
         try:
             await self.inner_app(scope, receive, send)
         finally:
+            mcp_current_scopes.reset(scp_token)
             mcp_current_user_id.reset(ctx_token)
 
 

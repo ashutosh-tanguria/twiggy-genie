@@ -299,7 +299,7 @@ def get_group_session_service(db: Session, user: User, session_id: str) -> dict[
 def join_group_by_invite_service(db: Session, user: User, invite_code: str) -> dict[str, Any]:
     now = utcnow()
     code = invite_code.strip()
-    grp = db.scalar(
+    stmt = (
         select(GroupSession)
         .options(
             selectinload(GroupSession.members),
@@ -308,6 +308,9 @@ def join_group_by_invite_service(db: Session, user: User, invite_code: str) -> d
         )
         .where(GroupSession.invite_code == code)
     )
+    if is_postgres(db):
+        stmt = stmt.with_for_update()
+    grp = db.scalar(stmt)
     if grp is None or grp.status != "OPEN":
         return {"ok": False, "code": "INVITE_INVALID", "message": "Invalid or revoked group invitation code."}
     if grp.invite_expires_at is None or _ensure_utc(grp.invite_expires_at) <= now:
@@ -345,6 +348,73 @@ def revoke_group_invite_service(db: Session, host: User, session_id: str) -> dic
     grp.invite_code = None
     grp.invite_expires_at = None
     grp.updated_at = now
+    db.commit()
+    loaded = _load_group(db, grp.id)
+    assert loaded is not None
+    return format_group_view(db, loaded, host)
+
+
+def remove_group_member_service(
+    db: Session,
+    host: User,
+    session_id: str,
+    target_display_name_or_user_id: str,
+) -> dict[str, Any]:
+    """Host-only removal of a participant; removes their individual items, bumps version, invalidates preview."""
+    now = utcnow()
+    grp = _load_group(db, session_id, lock=True)
+    if grp is None or grp.host_user_id != host.id:
+        return {"ok": False, "code": "FORBIDDEN", "message": "Only the group host can remove participants."}
+    if grp.status != "OPEN":
+        return {"ok": False, "code": "GROUP_CLOSED", "message": "Group session is closed."}
+
+    needle = target_display_name_or_user_id.strip()
+    target = next(
+        (m for m in grp.members if m.user_id == needle or m.display_name.lower() == needle.lower()),
+        None,
+    )
+    if target is None:
+        return {"ok": False, "code": "NOT_FOUND", "message": "Group participant not found."}
+    if target.user_id == grp.host_user_id:
+        return {"ok": False, "code": "FORBIDDEN", "message": "The group host cannot be removed."}
+
+    # Remove individual items added by the removed participant
+    remaining_items = 0
+    for it in list(grp.items):
+        if it.added_by_user_id == target.user_id and not it.is_shared:
+            db.delete(it)
+        else:
+            remaining_items += 1
+    db.delete(target)
+    db.flush()
+    if remaining_items == 0:
+        grp.restaurant_id = None
+    grp.version += 1
+    grp.updated_at = now
+    _invalidate_group_preview(db, grp, now)
+    db.commit()
+    loaded = _load_group(db, grp.id)
+    assert loaded is not None
+    return format_group_view(db, loaded, host)
+
+
+def update_group_budget_service(
+    db: Session,
+    host: User,
+    session_id: str,
+    budget_cap: int,
+) -> dict[str, Any]:
+    """Host-only budget update; bumps version and invalidates any stale preview."""
+    now = utcnow()
+    grp = _load_group(db, session_id, lock=True)
+    if grp is None or grp.host_user_id != host.id:
+        return {"ok": False, "code": "FORBIDDEN", "message": "Only the group host can update group budget."}
+    if grp.status != "OPEN":
+        return {"ok": False, "code": "GROUP_CLOSED", "message": "Group session is closed."}
+    grp.budget_cap = max(100, min(int(budget_cap), 100000))
+    grp.version += 1
+    grp.updated_at = now
+    _invalidate_group_preview(db, grp, now)
     db.commit()
     loaded = _load_group(db, grp.id)
     assert loaded is not None
@@ -601,15 +671,87 @@ def approve_group_order_service(
     if grp is None or grp.host_user_id != host.id:
         return {"ok": False, "code": "FORBIDDEN", "message": "Only the group host may place the group order."}
 
-    conf = db.scalar(
-        select(Confirmation).where(Confirmation.id == confirmation_id.strip(), Confirmation.user_id == host.id)
+    conf_stmt = select(Confirmation).where(
+        Confirmation.id == confirmation_id.strip(),
+        Confirmation.user_id == host.id,
     )
-    if conf is None or grp.pending_confirmation_id != conf.id:
+    if is_postgres(db):
+        conf_stmt = conf_stmt.with_for_update()
+    conf = db.scalar(conf_stmt)
+    if conf is None:
         return {"ok": False, "code": "CONFIRMATION_STALE", "message": "Group preview is stale or invalid. Please generate a fresh preview."}
+
+    # Idempotent replay if confirmation was already consumed into a group order (prevents duplicate checkout!)
+    if conf.consumed_at is not None and conf.order_id:
+        existing_order = db.scalar(
+            select(Order).options(selectinload(Order.items)).where(Order.id == conf.order_id, Order.user_id == host.id)
+        )
+        if existing_order is not None:
+            from backend.app.commerce import format_order_response
+
+            return {"ok": True, "idempotent_replay": True, "order": format_order_response(existing_order, now)}
+
+    if grp.status != "OPEN" or grp.pending_confirmation_id != conf.id:
+        return {"ok": False, "code": "CONFIRMATION_STALE", "message": "Group preview is stale or session is already closed."}
     if conf.invalidated_at is not None or conf.cart_version != grp.version:
         return {"ok": False, "code": "CONFIRMATION_STALE", "message": "Group members or items changed after preview. Please preview again."}
     if now >= _ensure_utc(conf.expires_at):
+        conf.invalidated_at = now
+        grp.pending_confirmation_id = None
+        db.commit()
         return {"ok": False, "code": "CONFIRMATION_EXPIRED", "message": "Group preview expired after 5 minutes."}
+
+    # Revalidate live restaurant availability & all current member/shared policies at placement time
+    if grp.restaurant is None:
+        return {"ok": False, "code": "EMPTY_CART", "message": "Group cart has no restaurant."}
+    avail_err = check_restaurant_available(grp.restaurant, grp.city, now)
+    if avail_err is not None:
+        conf.invalidated_at = now
+        grp.pending_confirmation_id = None
+        db.commit()
+        return avail_err
+
+    shared_policy = _compute_group_shared_policy(db, grp)
+    profiles_by_uid = {
+        p.user_id: p
+        for p in db.scalars(select(Profile).where(Profile.user_id.in_([m.user_id for m in grp.members]))).all()
+    }
+    live_total = 0
+    for it in grp.items:
+        dish = it.dish
+        if dish is None:
+            continue
+        if it.is_shared:
+            err = check_dish_safety(dish, shared_policy)
+            if err is not None:
+                conf.invalidated_at = now
+                grp.pending_confirmation_id = None
+                db.commit()
+                return {
+                    "ok": False,
+                    "code": err["code"],
+                    "message": f"Shared dish {dish.name} no longer satisfies all group members' safety rules. Please review.",
+                }
+        else:
+            p = profiles_by_uid.get(it.added_by_user_id)
+            if p is not None:
+                err = check_dish_safety(dish, _member_individual_policy(p, grp.budget_cap))
+                if err is not None:
+                    conf.invalidated_at = now
+                    grp.pending_confirmation_id = None
+                    db.commit()
+                    return err
+        live_total += int(dish.price) * int(it.quantity)
+
+    if live_total != conf.total_amount or live_total > grp.budget_cap:
+        conf.invalidated_at = now
+        grp.pending_confirmation_id = None
+        db.commit()
+        return {
+            "ok": False,
+            "code": "CONFIRMATION_STALE",
+            "message": "Group total changed since preview or exceeds budget cap. Please generate a fresh preview.",
+        }
 
     if conf.requires_high_value_ack and conf.high_value_first_confirmed_at is None:
         conf.high_value_first_confirmed_at = now

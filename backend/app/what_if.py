@@ -160,11 +160,11 @@ def compute_what_if_alternatives(
                 "relaxation_type": "ETA_RELAX",
                 "title": f"Accept {best_eta}-min delivery (+{delta_eta} min)",
                 "explanation": (
-                    f"No matching {policy.diet_label} option arrives within {policy.max_eta_minutes} min. "
-                    f"Found {best_d.name} at {best_r.name} arriving in ~{best_eta} min for ₹{best_d.price * qty} "
-                    f"(within your existing ₹{policy.effective_budget} budget)."
+                    f"You can keep your current ₹{policy.effective_budget} budget if you accept an additional "
+                    f"{delta_eta} minutes of estimated delivery (~{best_eta} min total for {best_d.name} at {best_r.name}, ₹{best_d.price * qty})."
                 ),
                 "delta_label": f"+{delta_eta} min ETA",
+                "adjustment_magnitude": delta_eta,
                 "new_eta_minutes": best_eta,
                 "dishes": sample_dishes,
                 "action": {
@@ -307,9 +307,27 @@ def compute_what_if_alternatives(
             )
             seen_types.add("CUISINE_RELAX")
 
+    # Build plain-English blocking summary + collapsible technical diagnostics
+    primary_blockers: list[str] = []
+    if blocking_counts.get("ETA_EXCEEDED"):
+        primary_blockers.append(f"delivery time cap ({policy.max_eta_minutes} min)")
+    if blocking_counts.get("BUDGET_EXCEEDED"):
+        primary_blockers.append(f"active budget (₹{policy.effective_budget})")
+    if blocking_counts.get("SPICE_LEVEL_FILTERED"):
+        primary_blockers.append("requested spice level")
+    if not primary_blockers:
+        primary_blockers.append("exact dish or cuisine availability in open restaurants")
+
+    blocking_summary = (
+        f"No exact match satisfied all constraints simultaneously (blocked primarily by {', '.join(primary_blockers)}). "
+        "Your diet, allergen, city, and open-restaurant rules remain strictly enforced."
+    )
+
     return {
         "ok": True,
         "city": profile.city,
+        "blocking_summary": blocking_summary,
+        "safe_alternatives_exist": len(options) > 0,
         "active_constraints": {
             "diet": policy.diet_label,
             "excluded_allergens": sorted(policy.excluded_allergens),
@@ -321,8 +339,15 @@ def compute_what_if_alternatives(
             *[f"no_{a}" for a in sorted(policy.excluded_allergens)],
             f"city:{profile.city}",
             "open_restaurants_only",
+            "explicit_user_authorization",
         ],
         "blocking_counts": blocking_counts,
+        "technical_details": {
+            "blocking_counts": blocking_counts,
+            "evaluated_restaurants": len(restaurants),
+            "relaxable_dimensions": ["budget", "eta", "quantity", "spice", "cuisine"],
+            "non_relaxable_dimensions": ["diet", "jain", "allergens", "city", "is_open", "authentication"],
+        },
         "options": options[:max_options],
         "allergen_note": ALLERGEN_DISCLAIMER,
     }

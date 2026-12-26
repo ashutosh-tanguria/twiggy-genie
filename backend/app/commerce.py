@@ -32,6 +32,7 @@ from backend.app.models import (
     User,
     utcnow,
 )
+from backend.app.observability import metrics
 from backend.app.policies import (
     ALLERGEN_DISCLAIMER,
     EffectivePolicy,
@@ -43,6 +44,7 @@ from backend.app.policies import (
     normalize_allergen_token,
 )
 from backend.app.schemas import normalize_city, normalize_diet
+from backend.app.trust import assess_dish_trust, summarize_trust_for_dishes
 
 
 def _ensure_utc(dt: datetime) -> datetime:
@@ -111,6 +113,7 @@ def _safe_dish_summary(
     profile: Profile,
 ) -> dict[str, Any]:
     dist_km, travel_mins, eta_mins = compute_eta_minutes(profile, restaurant, dish.prep_minutes)
+    trust = assess_dish_trust(dish, excluded_allergens=profile.allergens or [])
     return {
         "dish_id": dish.id,
         "restaurant_id": restaurant.id,
@@ -127,6 +130,10 @@ def _safe_dish_summary(
         "distance_km": dist_km,
         "rating": dish.rating,
         "restaurant_rating": restaurant.rating,
+        "trust_provenance": trust["provenance"],
+        "trust_label": trust["provenance_label"],
+        "trust_message": trust["message"],
+        "trust_warning": trust.get("warning"),
     }
 
 
@@ -962,6 +969,10 @@ def build_cart_view(db: Session, user: User, now_utc: datetime | None = None) ->
         "can_preview": can_preview,
         "requires_high_value_ack": total > get_settings().high_value_threshold_inr,
         "active_confirmation_id": active_preview.id if active_preview else None,
+        "trust_summary": summarize_trust_for_dishes(
+            [ci.dish for ci in cart.items if ci.dish is not None],
+            excluded_allergens=policy.excluded_allergens,
+        ),
         "allergen_note": ALLERGEN_DISCLAIMER,
     }
 
@@ -1801,6 +1812,7 @@ def place_order_service(
 
     # Ownership check without leaking existence of another user's confirmation
     if conf is None or conf.user_id != user.id:
+        metrics.inc("confirmation_rejections_total")
         return {
             "ok": False,
             "code": "CONFIRMATION_INVALID",
@@ -1819,6 +1831,7 @@ def place_order_service(
             if existing_order.status != current_status and existing_order.status != "CANCELLED":
                 existing_order.status = current_status
                 db.commit()
+            metrics.inc("idempotent_replays_total")
             return {
                 "ok": True,
                 "idempotent_replay": True,
@@ -1826,6 +1839,7 @@ def place_order_service(
             }
 
     if conf.invalidated_at is not None:
+        metrics.inc("confirmation_rejections_total")
         return {
             "ok": False,
             "code": "CONFIRMATION_STALE",
@@ -1835,6 +1849,7 @@ def place_order_service(
         }
 
     if now >= _ensure_utc(conf.expires_at):
+        metrics.inc("confirmation_rejections_total")
         return {
             "ok": False,
             "code": "CONFIRMATION_EXPIRED",
@@ -1921,6 +1936,10 @@ def place_order_service(
     declared_item_allergens = sorted(
         {a for d, _q in proposed for a in (d.allergens or [])}
     )
+    trust_summary = summarize_trust_for_dishes(
+        [d for d, _q in proposed],
+        excluded_allergens=policy.excluded_allergens,
+    )
     decision_receipt = {
         "verified_at": now.isoformat(),
         "order_type": "individual",
@@ -1939,6 +1958,9 @@ def place_order_service(
             "passed": True,
             "excluded_allergens": sorted(policy.excluded_allergens),
             "declared_item_allergens": declared_item_allergens,
+            "provenance": trust_summary["provenance"],
+            "provenance_label": trust_summary["provenance_label"],
+            "message": trust_summary["message"],
             "disclaimer": ALLERGEN_DISCLAIMER,
         },
         "budget_check": {

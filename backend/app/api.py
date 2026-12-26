@@ -11,6 +11,8 @@ from sse_starlette.sse import EventSourceResponse
 
 from backend.app.agent import approve_confirmation_action, run_genie_turn_stream
 from backend.app.auth import (
+    ALL_MCP_SCOPES,
+    DEFAULT_SAFE_MCP_SCOPES,
     authenticate_token,
     check_auth_rate_limit,
     check_chat_rate_limit,
@@ -20,11 +22,19 @@ from backend.app.auth import (
     decode_token,
     get_current_user,
     get_current_user_and_payload,
+    list_user_mcp_tokens,
     login_user,
     profile_to_response,
+    revoke_mcp_token_by_jti,
     revoke_token,
     signup_user,
     update_user_profile,
+)
+from backend.app.autopilot import (
+    create_saved_meal_plan_service,
+    delete_saved_meal_plan_service,
+    list_autopilot_plans_service,
+    run_autopilot_suggestion_service,
 )
 from backend.app.cache import get_cache_metrics
 from backend.app.commerce import (
@@ -55,6 +65,12 @@ from backend.app.config import (
     get_settings,
 )
 from backend.app.db import get_db
+from backend.app.food_passport import (
+    export_food_passport_service,
+    get_food_passport_service,
+    import_food_passport_service,
+    update_food_passport_service,
+)
 from backend.app.groups import (
     add_group_item_service,
     approve_group_order_service,
@@ -64,7 +80,9 @@ from backend.app.groups import (
     list_user_groups_service,
     preview_group_order_service,
     remove_group_item_service,
+    remove_group_member_service,
     revoke_group_invite_service,
+    update_group_budget_service,
 )
 from backend.app.llm_provider import (
     get_circuit_breaker_status,
@@ -73,13 +91,20 @@ from backend.app.llm_provider import (
 )
 from backend.app.mcp_server import ALL_MCP_TOOL_NAMES, MCP_APP_RESOURCES, invoke_mcp_tool_for_user, mcp_server
 from backend.app.models import Conversation, Dish, Order, Restaurant, User
+from backend.app.observability import metrics
 from backend.app.optimizer import COMBO_MODES, get_contextual_meal_period, optimize_meal_plans_service
 from backend.app.preferences import (
     clear_user_preferences,
     compute_user_preferences,
     set_personalization_enabled,
 )
-from backend.app.recovery import lookup_idempotency_record, store_idempotency_record
+from backend.app.providers import get_provider_capabilities
+from backend.app.recovery import (
+    list_recovery_events_service,
+    lookup_idempotency_record,
+    reconcile_user_execution_state,
+    store_idempotency_record,
+)
 from backend.app.schemas import (
     AddGroupItemRequest,
     AddToCartRequest,
@@ -88,19 +113,25 @@ from backend.app.schemas import (
     ApproveOrderRequest,
     AuthResponse,
     ChatRequest,
+    CreateAutopilotPlanRequest,
     CreateGroupRequest,
     EvalTokenRequest,
     EvalTokenResponse,
+    FoodPassportImportRequest,
+    FoodPassportUpdateRequest,
     LoginRequest,
     MealPlanRequest,
+    MintMcpTokenRequest,
     ProfileResponse,
     ProfileUpdateRequest,
+    ReconcileRequest,
     RevokeMcpTokenRequest,
     SetOrderBudgetRequest,
     SetOrderEtaRequest,
     SignupRequest,
     TogglePersonalizationRequest,
     UpdateCartItemRequest,
+    UpdateGroupBudgetRequest,
     WhatIfRequest,
 )
 from backend.app.what_if import compute_what_if_alternatives
@@ -117,7 +148,7 @@ def health_check(db: Session = Depends(get_db)) -> dict[str, Any]:
     return {
         "ok": True,
         "service": "twiggy-genie-api",
-        "version": "2.0.0",
+        "version": "3.0.0",
         "restaurants": r_count,
         "dishes": d_count,
         "mcp_endpoint": "/mcp",
@@ -134,18 +165,73 @@ def health_check(db: Session = Depends(get_db)) -> dict[str, Any]:
     }
 
 
+@router.get("/healthz")
+def liveness_probe() -> dict[str, Any]:
+    """Lightweight process liveness probe (no DB round-trip)."""
+    return {"ok": True, "status": "alive", "version": "3.0.0"}
+
+
+@router.get("/readyz")
+def readiness_probe(db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Readiness probe verifying PostgreSQL connectivity and seeded catalogue integrity."""
+    from sqlalchemy import text
+
+    db.execute(text("SELECT 1"))
+    r_count = db.query(Restaurant).count()
+    d_count = db.query(Dish).count()
+    if r_count == 0 or d_count == 0:
+        raise HTTPException(
+            status_code=503,
+            detail={"ok": False, "code": "CATALOGUE_NOT_SEEDED", "message": "Catalogue not seeded yet."},
+        )
+    return {"ok": True, "status": "ready", "db": "connected", "restaurants": r_count, "dishes": d_count}
+
+
+@router.get("/api/ops/metrics")
+def api_ops_metrics(
+    request: Request,
+    _user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Restricted operational diagnostics (requires authentication; never exposes user PII or prompts)."""
+    from sqlalchemy import text
+
+    db_ok = True
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception:
+        db_ok = False
+    return {
+        "ok": True,
+        "version": "3.0.0",
+        "db_healthy": db_ok,
+        "cache": get_cache_metrics(),
+        "circuit_breakers": get_circuit_breaker_status(),
+        "telemetry": metrics.snapshot(),
+        "client_host": request.client.host if request.client else "unknown",
+    }
+
+
 @router.get("/api/meta")
 def get_metadata() -> dict[str, Any]:
     return {
-        "version": "2.0.0",
+        "version": "3.0.0",
         "cities": list(SUPPORTED_CITIES),
         "city_centers": {c: {"lat": v[0], "lng": v[1]} for c, v in CITY_CENTERS.items()},
         "city_neighborhoods": CITY_NEIGHBORHOODS,
         "diets": list(SUPPORTED_DIETS),
         "allergens": list(CANONICAL_ALLERGENS),
+        "mcp_scopes": list(ALL_MCP_SCOPES),
+        "default_safe_mcp_scopes": list(DEFAULT_SAFE_MCP_SCOPES),
         "combo_modes": COMBO_MODES,
         "meal_context": get_contextual_meal_period(),
         "high_value_threshold": get_settings().high_value_threshold_inr,
+        "commerce_provider": get_provider_capabilities(),
+        "privacy_notice": {
+            "data_collected": "Account name, email, city, delivery address, dietary & allergen preferences, simulated carts, conversations, and simulated orders.",
+            "retention": "Stored in PostgreSQL for your active session; learned preferences can be paused or cleared anytime; Food Passport exports omit precise addresses, coordinates, and credentials.",
+            "simulation_boundary": "Competition simulation environment only — no real payments, kitchens, or delivery couriers.",
+        },
     }
 
 
@@ -613,10 +699,14 @@ async def api_chat(
         return {"ok": True, **done_payload}
 
     async def sse_gen():
-        async for ev in run_genie_turn_stream(
-            db, user, req.message, req.conversation_id, recommendation_mode=req.recommendation_mode
-        ):
-            yield {"event": ev["event"], "data": json.dumps(ev["data"])}
+        metrics.sse_opened()
+        try:
+            async for ev in run_genie_turn_stream(
+                db, user, req.message, req.conversation_id, recommendation_mode=req.recommendation_mode
+            ):
+                yield {"event": ev["event"], "data": json.dumps(ev["data"])}
+        finally:
+            metrics.sse_closed()
 
     return EventSourceResponse(
         sse_gen(),
@@ -625,19 +715,165 @@ async def api_chat(
 
 
 # =============================================================================
-# GENIE CONNECT — PERSONAL MCP TOKEN LIFECYCLE & LIVE CONNECTIVITY CHECK
+# GENIE FOOD PASSPORT (PORTABLE, VERSIONED 4-LAYER PREFERENCES)
 # =============================================================================
+
+
+@router.get("/api/food-passport")
+def api_get_food_passport(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return get_food_passport_service(db, user)
+
+
+@router.patch("/api/food-passport")
+def api_update_food_passport(
+    req: FoodPassportUpdateRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return update_food_passport_service(
+        db,
+        user,
+        preferred_cuisines=req.preferred_cuisines,
+        preferred_spice_level=req.preferred_spice_level,
+        clear_spice_level=req.clear_spice_level,
+        typical_budget_inr=req.typical_budget_inr,
+        delivery_notes=req.delivery_notes,
+        personalization_consent=req.personalization_consent,
+        household_preferences=req.household_preferences,
+    )
+
+
+@router.get("/api/food-passport/export")
+def api_export_food_passport(
+    user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Export safe JSON Food Passport (strictly omits address, lat/lng, email, tokens, credentials)."""
+    return export_food_passport_service(user)
+
+
+@router.post("/api/food-passport/import")
+def api_import_food_passport(
+    req: FoodPassportImportRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return import_food_passport_service(db, user, req.passport)
+
+
+# =============================================================================
+# GENIE AUTOPILOT (SAVED RECURRING PLANS — NEVER AUTO-ORDERS)
+# =============================================================================
+
+
+@router.get("/api/autopilot/plans")
+def api_list_autopilot_plans(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return list_autopilot_plans_service(db, user)
+
+
+@router.post("/api/autopilot/plans", status_code=status.HTTP_201_CREATED)
+def api_create_autopilot_plan(
+    req: CreateAutopilotPlanRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return create_saved_meal_plan_service(
+        db,
+        user,
+        prompt_text=req.prompt_text,
+        title=req.title,
+        schedule_type=req.schedule_type,
+        schedule_days=req.schedule_days,
+        meal_slot=req.meal_slot,
+        budget_cap=req.budget_cap,
+        cuisine=req.cuisine,
+        diners_count=req.diners_count,
+        reminder_opt_in=req.reminder_opt_in,
+    )
+
+
+@router.post("/api/autopilot/plans/{plan_id}/suggest")
+def api_run_autopilot_suggestion(
+    plan_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return run_autopilot_suggestion_service(db, user, plan_id)
+
+
+@router.delete("/api/autopilot/plans/{plan_id}")
+def api_delete_autopilot_plan(
+    plan_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return delete_saved_meal_plan_service(db, user, plan_id)
+
+
+# =============================================================================
+# GENIE RESCUE — EXECUTION RECONCILIATION
+# =============================================================================
+
+
+@router.post("/api/rescue/reconcile")
+def api_rescue_reconcile(
+    req: ReconcileRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return reconcile_user_execution_state(
+        db,
+        user,
+        conversation_id=req.conversation_id,
+        trigger=req.trigger,
+    )
+
+
+@router.get("/api/rescue/events")
+def api_rescue_events(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return list_recovery_events_service(db, user)
+
+
+# =============================================================================
+# GENIE SECURE CONNECT — SCOPED MCP TOKEN LIFECYCLE & LIVE CONNECTIVITY CHECK
+# =============================================================================
+
+
+@router.get("/api/mcp/tokens")
+def api_list_mcp_tokens(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return {
+        "ok": True,
+        "available_scopes": list(ALL_MCP_SCOPES),
+        "default_safe_scopes": list(DEFAULT_SAFE_MCP_SCOPES),
+        "tokens": list_user_mcp_tokens(db, user.id),
+    }
 
 
 @router.post("/api/mcp/tokens")
 def api_mint_mcp_token(
     request: Request,
     ttl_minutes: int = Query(default=1440, ge=15, le=10080),
+    req: MintMcpTokenRequest | None = None,
     user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Mint a personal, revocable MCP bearer token scoped to the authenticated user (never placed in URLs)."""
+    """Mint a personal, revocable, scoped MCP bearer token bound to the authenticated user."""
     check_auth_rate_limit(request)
-    token_data = create_user_mcp_token(user.id, ttl_minutes=ttl_minutes)
+    eff_ttl = req.ttl_minutes if req is not None else ttl_minutes
+    label = req.label if req is not None else "Personal MCP Client"
+    scopes = req.scopes if req is not None else None
+    token_data = create_user_mcp_token(user.id, ttl_minutes=eff_ttl, db=db, label=label, scopes=scopes)
     return {
         **token_data,
         "mcp_endpoint_path": "/mcp",
@@ -652,7 +888,17 @@ def api_revoke_mcp_token(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Revoke a previously minted personal MCP token owned by the authenticated user."""
+    """Revoke a previously minted personal MCP token owned by the authenticated user (by raw token or jti)."""
+    if req.jti:
+        res = revoke_mcp_token_by_jti(db, user.id, req.jti)
+        if not res.get("ok"):
+            raise HTTPException(status_code=404, detail=res)
+        return {"ok": True, "revoked_jti": req.jti, "message": "MCP token revoked successfully."}
+    if not req.token:
+        raise HTTPException(
+            status_code=400,
+            detail={"ok": False, "code": "INVALID_INPUT", "message": "Provide either 'token' or 'jti' to revoke."},
+        )
     payload = decode_token(req.token.strip())
     if str(payload.get("sub")) != user.id:
         raise HTTPException(
@@ -660,6 +906,7 @@ def api_revoke_mcp_token(
             detail={"ok": False, "code": "FORBIDDEN", "message": "Cannot revoke a token belonging to another user."},
         )
     revoke_token(db, payload)
+    revoke_mcp_token_by_jti(db, user.id, str(payload.get("jti")))
     return {"ok": True, "revoked_jti": str(payload.get("jti")), "message": "MCP token revoked successfully."}
 
 
@@ -736,6 +983,26 @@ def api_revoke_group_invite(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     return revoke_group_invite_service(db, user, session_id)
+
+
+@router.delete("/api/groups/{session_id}/members/{member_identifier}")
+def api_remove_group_member(
+    session_id: str,
+    member_identifier: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return remove_group_member_service(db, user, session_id, member_identifier)
+
+
+@router.patch("/api/groups/{session_id}/budget")
+def api_update_group_budget(
+    session_id: str,
+    req: UpdateGroupBudgetRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return update_group_budget_service(db, user, session_id, req.budget_cap)
 
 
 @router.post("/api/groups/{session_id}/items")

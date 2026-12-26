@@ -59,6 +59,12 @@ class Profile(Base):
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     personalization_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     preferences_cleared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # V3.0 Genie Food Passport structured preferences
+    preferred_cuisines: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    preferred_spice_level: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    delivery_notes: Mapped[str] = mapped_column(String(240), nullable=False, default="")
+    household_preferences: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    passport_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
 
     user: Mapped[User] = relationship("User", back_populates="profile")
@@ -307,3 +313,78 @@ class GroupCartItem(Base):
 
     session: Mapped[GroupSession] = relationship("GroupSession", back_populates="items")
     dish: Mapped[Dish] = relationship("Dish")
+
+
+class FoodPassportSnapshot(Base):
+    __tablename__ = "food_passport_snapshots"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    source: Mapped[str] = mapped_column(String(32), nullable=False, default="update")
+    snapshot_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    __table_args__ = (
+        Index("ix_passport_snapshots_user_ver", "user_id", "version"),
+    )
+
+
+class SavedMealPlan(Base):
+    __tablename__ = "saved_meal_plans"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(140), nullable=False)
+    schedule_type: Mapped[str] = mapped_column(String(32), nullable=False, default="weekdays")
+    schedule_days: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    meal_slot: Mapped[str] = mapped_column(String(24), nullable=False, default="lunch")
+    prompt_text: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    budget_cap: Mapped[int] = mapped_column(Integer, nullable=False, default=400)
+    cuisine: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    diners_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    reminder_opt_in: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_suggested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+    __table_args__ = (
+        Index("ix_saved_meal_plans_user", "user_id", "is_active"),
+    )
+
+
+class McpAccessToken(Base):
+    __tablename__ = "mcp_access_tokens"
+
+    jti: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    label: Mapped[str] = mapped_column(String(80), nullable=False, default="Personal MCP Client")
+    token_prefix: Mapped[str] = mapped_column(String(32), nullable=False)
+    scopes_json: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("ix_mcp_access_tokens_user", "user_id", "created_at"),
+    )
+
+
+class RecoveryEvent(Base):
+    __tablename__ = "recovery_events"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_uuid)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    conversation_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    event_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    state: Mapped[str] = mapped_column(String(24), nullable=False, default="DETECTED")
+    idempotency_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    details_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+    __table_args__ = (
+        Index("ix_recovery_events_user_state", "user_id", "state", "created_at"),
+    )

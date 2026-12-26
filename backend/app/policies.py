@@ -346,16 +346,40 @@ def extract_user_constraints(text: str) -> ExtractedConstraints:
             if candidate not in {"food", "some", "certain", "anything"}:
                 out.unknown_allergens.append(candidate)
 
+    # Check Devanagari Hindi explicit allergy / exclusion phrases (Section 21)
+    _hindi_allergens = {
+        "मूंगफली": "peanut",
+        "मुंगफली": "peanut",
+        "काजू": "tree_nut",
+        "बादाम": "tree_nut",
+        "मेवा": "tree_nut",
+        "दूध": "dairy",
+        "पनीर": "dairy",
+        "डेयरी": "dairy",
+        "अंडा": "egg",
+        "अंडे": "egg",
+        "ग्लूटेन": "gluten",
+        "गेहूं": "gluten",
+        "सोया": "soy",
+        "झींगा": "shellfish",
+    }
+    if any(neg in cleaned for neg in ("बिना", "नहीं", "मत", "एलर्जी", "ना हो", "बगैर")):
+        for hi_word, canon in _hindi_allergens.items():
+            if hi_word in cleaned:
+                found_allergens.add(canon)
+
     out.allergens = sorted(found_allergens)
 
-    # Explicit diet tightening (only when user expresses a vegetarian / jain requirement)
+    # Explicit diet tightening (English, Hinglish & Hindi Devanagari)
     lower = cleaned.lower()
-    if re.search(r"\b(?:jain|no\s+onion\s+(?:and\s+)?(?:no\s+)?garlic|bina\s+pyaz)\b", lower):
+    if re.search(r"\b(?:jain|no\s+onion\s+(?:and\s+)?(?:no\s+)?garlic|bina\s+pyaz)\b", lower) or any(
+        kw in cleaned for kw in ("जैन", "बिना प्याज", "बिना लहसुन")
+    ):
         out.diet = "jain"
     elif re.search(
         r"\b(?:i\s+am\s+veg(?:etarian)?|i'm\s+veg(?:etarian)?|strictly\s+veg|pure\s+veg|only\s+veg|vegetarian\s+(?:food|meal|dinner|lunch|dish)|shakahari)\b",
         lower,
-    ):
+    ) or any(kw in cleaned for kw in ("शाकाहारी", "शुद्ध शाकाहारी", "सिर्फ वेज")):
         out.diet = "veg"
 
     # Explicit budget raise request
@@ -450,6 +474,13 @@ _EXACT_YES_PHRASES: frozenset[str] = frozenset(
         "i confirm",
         "confirm high value",
         "yes confirm high value",
+        "हाँ",
+        "हां",
+        "जी हाँ",
+        "हाँ कर दो",
+        "ऑर्डर कर दो",
+        "हाँ ऑर्डर कर दो",
+        "कन्फर्म कर दो",
     }
 )
 
@@ -478,6 +509,11 @@ _EXACT_NO_PHRASES: frozenset[str] = frozenset(
         "mat karo",
         "order mat karo",
         "ruko",
+        "नहीं",
+        "अभी नहीं",
+        "मत करो",
+        "ऑर्डर मत करो",
+        "रुको",
     }
 )
 

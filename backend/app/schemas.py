@@ -270,7 +270,49 @@ class ApproveGroupOrderRequest(BaseModel):
 
 
 class RevokeMcpTokenRequest(BaseModel):
-    token: str = Field(min_length=10, max_length=2048)
+    token: str | None = Field(default=None, min_length=10, max_length=2048)
+    jti: str | None = Field(default=None, min_length=8, max_length=96)
+
+
+class MintMcpTokenRequest(BaseModel):
+    label: str = Field(default="Personal MCP Client", min_length=1, max_length=80)
+    ttl_minutes: int = Field(default=1440, ge=15, le=10080)
+    scopes: list[str] | None = None
+
+
+class FoodPassportUpdateRequest(BaseModel):
+    preferred_cuisines: list[str] | None = None
+    preferred_spice_level: int | None = Field(default=None, ge=0, le=5)
+    clear_spice_level: bool = False
+    typical_budget_inr: int | None = Field(default=None, ge=50, le=100000)
+    delivery_notes: str | None = Field(default=None, max_length=240)
+    personalization_consent: bool | None = None
+    household_preferences: dict[str, Any] | None = None
+
+
+class FoodPassportImportRequest(BaseModel):
+    passport: dict[str, Any]
+
+
+class CreateAutopilotPlanRequest(BaseModel):
+    prompt_text: str | None = Field(default=None, max_length=300)
+    title: str | None = Field(default=None, max_length=140)
+    schedule_type: str | None = Field(default=None, max_length=32)
+    schedule_days: list[str] | None = None
+    meal_slot: str | None = Field(default=None, max_length=24)
+    budget_cap: int | None = Field(default=None, ge=50, le=100000)
+    cuisine: str | None = Field(default=None, max_length=64)
+    diners_count: int | None = Field(default=None, ge=1, le=8)
+    reminder_opt_in: bool = False
+
+
+class ReconcileRequest(BaseModel):
+    conversation_id: str | None = None
+    trigger: str = Field(default="client_reconnect", max_length=48)
+
+
+class UpdateGroupBudgetRequest(BaseModel):
+    budget_cap: int = Field(ge=100, le=100000)
 
 
 class ChatRequest(BaseModel):

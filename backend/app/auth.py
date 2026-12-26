@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from backend.app.config import CITY_CENTERS, get_settings
 from backend.app.db import get_db
-from backend.app.models import Cart, Confirmation, Profile, RevokedToken, User, utcnow
+from backend.app.models import Cart, Confirmation, McpAccessToken, Profile, RevokedToken, User, utcnow
 from backend.app.schemas import (
     AuthResponse,
     EvalTokenRequest,
@@ -63,12 +63,41 @@ def verify_password(password: str, password_hash: str | None) -> bool:
         return False
 
 
+ALL_MCP_SCOPES: tuple[str, ...] = (
+    "catalogue:read",
+    "cart:read",
+    "cart:write",
+    "orders:preview",
+    "orders:place",
+    "orders:track",
+    "orders:cancel",
+)
+
+DEFAULT_SAFE_MCP_SCOPES: tuple[str, ...] = (
+    "catalogue:read",
+    "cart:read",
+    "cart:write",
+    "orders:preview",
+    "orders:track",
+    "orders:cancel",
+)
+
+
+def normalize_mcp_scopes(scopes: list[str] | None, *, include_place_order: bool = False) -> list[str]:
+    if not scopes:
+        base = list(ALL_MCP_SCOPES if include_place_order else DEFAULT_SAFE_MCP_SCOPES)
+        return base
+    valid = [s.strip() for s in scopes if isinstance(s, str) and s.strip() in ALL_MCP_SCOPES]
+    return list(dict.fromkeys(valid)) or list(DEFAULT_SAFE_MCP_SCOPES)
+
+
 def create_access_token(
     user_id: str,
     *,
     is_evaluator: bool = False,
     token_type: str | None = None,
     ttl_minutes_override: int | None = None,
+    scopes: list[str] | None = None,
 ) -> tuple[str, int]:
     settings = get_settings()
     ttl_minutes = (
@@ -78,38 +107,111 @@ def create_access_token(
     )
     now = utcnow()
     exp = now + timedelta(minutes=ttl_minutes)
-    payload = {
+    payload: dict[str, object] = {
         "sub": user_id,
         "jti": str(uuid.uuid4()),
         "typ": token_type or ("eval" if is_evaluator else "access"),
         "iat": int(now.timestamp()),
         "exp": int(exp.timestamp()),
     }
+    if scopes is not None:
+        payload["scp"] = list(scopes)
     token = jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
     return token, ttl_minutes * 60
 
 
-def create_user_mcp_token(user_id: str, ttl_minutes: int = 1440) -> dict[str, object]:
-    """Mint a personal, revocable MCP bearer token scoped strictly to the authenticated user."""
+def create_user_mcp_token(
+    user_id: str,
+    ttl_minutes: int = 1440,
+    *,
+    db: Session | None = None,
+    label: str = "Personal MCP Client",
+    scopes: list[str] | None = None,
+) -> dict[str, object]:
+    """Mint a personal, revocable, scoped MCP bearer token strictly bound to the authenticated user."""
     now = utcnow()
     ttl = max(15, min(int(ttl_minutes), 10080))
+    # Default personal MCP tokens preserve full 10-tool compatibility if scopes omitted, or honor explicit least-privilege scopes
+    eff_scopes = normalize_mcp_scopes(scopes, include_place_order=(scopes is None))
     token, expires_in = create_access_token(
         user_id,
         is_evaluator=False,
         token_type="mcp_personal",
         ttl_minutes_override=ttl,
+        scopes=eff_scopes,
     )
     payload = decode_token(token)
+    jti = str(payload["jti"])
     exp_dt = datetime.fromtimestamp(int(payload["exp"]), tz=UTC)
+    masked = f"{token[:10]}...••••{token[-6:]}"
+
+    if db is not None:
+        db.add(
+            McpAccessToken(
+                jti=jti,
+                user_id=user_id,
+                label=(label or "Personal MCP Client").strip()[:80],
+                token_prefix=masked[:32],
+                scopes_json=eff_scopes,
+                created_at=now,
+                expires_at=exp_dt,
+            )
+        )
+        db.commit()
+
     return {
         "ok": True,
         "token": token,
-        "token_masked": f"{token[:10]}...••••{token[-6:]}",
-        "jti": str(payload["jti"]),
+        "token_masked": masked,
+        "jti": jti,
+        "label": (label or "Personal MCP Client").strip()[:80],
+        "scopes": eff_scopes,
         "expires_in_seconds": expires_in,
         "expires_at": exp_dt.isoformat(),
         "issued_at": now.isoformat(),
     }
+
+
+def list_user_mcp_tokens(db: Session, user_id: str) -> list[dict[str, object]]:
+    now = utcnow()
+    rows = db.scalars(
+        select(McpAccessToken)
+        .where(McpAccessToken.user_id == user_id)
+        .order_by(McpAccessToken.created_at.desc())
+        .limit(20)
+    ).all()
+    out: list[dict[str, object]] = []
+    for r in rows:
+        exp = r.expires_at.replace(tzinfo=UTC) if r.expires_at.tzinfo is None else r.expires_at.astimezone(UTC)
+        status_label = "revoked" if r.revoked_at is not None else ("expired" if exp <= now else "active")
+        out.append(
+            {
+                "jti": r.jti,
+                "label": r.label,
+                "token_masked": r.token_prefix,
+                "scopes": list(r.scopes_json or []),
+                "status": status_label,
+                "created_at": r.created_at.isoformat(),
+                "expires_at": exp.isoformat(),
+                "revoked_at": r.revoked_at.isoformat() if r.revoked_at else None,
+                "last_used_at": r.last_used_at.isoformat() if r.last_used_at else None,
+            }
+        )
+    return out
+
+
+def revoke_mcp_token_by_jti(db: Session, user_id: str, jti: str) -> dict[str, object]:
+    now = utcnow()
+    rec = db.scalar(
+        select(McpAccessToken).where(McpAccessToken.jti == jti.strip(), McpAccessToken.user_id == user_id)
+    )
+    if rec is None:
+        return {"ok": False, "code": "NOT_FOUND", "message": "MCP token record not found."}
+    rec.revoked_at = now
+    if db.get(RevokedToken, rec.jti) is None:
+        db.add(RevokedToken(jti=rec.jti, expires_at=rec.expires_at))
+    db.commit()
+    return {"ok": True, "jti": rec.jti, "message": "MCP access token revoked."}
 
 
 def decode_token(token: str) -> dict:

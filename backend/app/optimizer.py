@@ -43,6 +43,7 @@ from backend.app.policies import (
 )
 from backend.app.preferences import compute_user_preferences
 from backend.app.schemas import normalize_diet
+from backend.app.trust import assess_dish_trust, summarize_trust_for_dishes
 from backend.app.what_if import compute_what_if_alternatives
 
 COMBO_MODES: dict[str, dict[str, str]] = {
@@ -398,7 +399,7 @@ def optimize_meal_plans_service(
     diner_policies = [_policy_for_diner(base_policy, d) for d in diner_specs]
     shared_policy = _strictest_shared_policy(base_policy, diner_specs)
 
-    # Soft preferences from PostgreSQL memory & IST time context
+    # Soft preferences from PostgreSQL memory, Food Passport & IST time context
     prefs = compute_user_preferences(db, user, now_utc=now_utc) if getattr(profile, "personalization_enabled", True) else None
     meal_ctx = get_contextual_meal_period(now_utc)
     preferred_cuisines: set[str] = set()
@@ -407,16 +408,25 @@ def optimize_meal_plans_service(
         c_low = cuisine.strip().lower()
         cuisine_filter = _CUISINE_ALIASES.get(c_low, c_low)
         preferred_cuisines.add(cuisine_filter)
-    elif prefs and prefs.get("favourite_cuisines"):
-        preferred_cuisines.update(c["cuisine"].lower() for c in prefs["favourite_cuisines"][:2])
     else:
-        preferred_cuisines.update(c.lower() for c in meal_ctx["preferred_cuisines"])
+        passport_cuisines = list(getattr(profile, "preferred_cuisines", None) or [])
+        if passport_cuisines:
+            preferred_cuisines.update(c.strip().lower() for c in passport_cuisines if c and c.strip())
+        elif prefs and prefs.get("favourite_cuisines"):
+            preferred_cuisines.update(c["cuisine"].lower() for c in prefs["favourite_cuisines"][:2])
+        else:
+            preferred_cuisines.update(c.lower() for c in meal_ctx["preferred_cuisines"])
 
     usual_dish_ids: set[str] = set()
-    preferred_spice: float | None = None
+    preferred_spice: float | None = (
+        float(profile.preferred_spice_level)
+        if getattr(profile, "preferred_spice_level", None) is not None
+        else None
+    )
     if prefs and prefs.get("has_history"):
         usual_dish_ids = {d["dish_id"] for d in (prefs.get("reorder_suggestions") or [])}
-        preferred_spice = prefs.get("preferred_spice_level")
+        if preferred_spice is None:
+            preferred_spice = prefs.get("preferred_spice_level")
 
     restaurants = _load_city_catalogue(db, profile.city)
     candidate_plans: list[tuple[float, int, int, str, dict[str, Any]]] = []
@@ -570,9 +580,14 @@ def optimize_meal_plans_service(
                     "allergens": list(d.allergens),
                     "rating": d.rating,
                     "prep_minutes": d.prep_minutes,
+                    "trust": assess_dish_trust(d, excluded_allergens=shared_policy.excluded_allergens),
                 }
 
         items_list = list(merged.values())
+        slot_dishes = [slot["dish"] for slot in selected_slots]
+        plan_trust = summarize_trust_for_dishes(slot_dishes, excluded_allergens=shared_policy.excluded_allergens)
+        if not plan_trust["safe_to_order"]:
+            continue
         dist_km, _, plan_eta = compute_eta_minutes(profile, rest, max_prep)
         if base_policy.max_eta_minutes is not None and plan_eta > base_policy.max_eta_minutes:
             continue
@@ -648,27 +663,20 @@ def optimize_meal_plans_service(
             "reason": "; ".join(reason_bits) + ".",
             "constraints_satisfied": constraints_satisfied,
             "requires_high_value_ack": total_cost > 2000,
+            "trust": plan_trust,
             "allergen_note": ALLERGEN_DISCLAIMER,
         }
         candidate_plans.append((-plan_score, plan_eta, total_cost, rest.id, plan_obj))
 
-    candidate_plans.sort(key=lambda x: (x[0], x[1], x[2], x[3]))
-
-    # Pick diverse plans (distinct restaurants, and prefer varied cuisines when possible)
-    chosen_plans: list[dict[str, Any]] = []
-    seen_cuisines: set[str] = set()
-    overflow: list[dict[str, Any]] = []
-    for _, _, _, _, p in candidate_plans:
-        c = p["restaurant"]["cuisine"]
-        if c not in seen_cuisines and len(chosen_plans) < max_plans:
-            seen_cuisines.add(c)
-            chosen_plans.append(p)
-        else:
-            overflow.append(p)
-    for p in overflow:
-        if len(chosen_plans) >= max_plans:
-            break
-        chosen_plans.append(p)
+    all_plan_objs = [p for _, _, _, _, p in candidate_plans]
+    pareto_frontier = _extract_pareto_frontier(all_plan_objs)
+    chosen_plans = _select_distinct_negotiator_plans(
+        pareto_frontier,
+        all_plan_objs,
+        max_plans=max_plans,
+        requested_mode=mode_key,
+    )
+    _attach_verified_tradeoffs(chosen_plans)
 
     what_if_data: dict[str, Any] | None = None
     if not chosen_plans:
@@ -686,13 +694,169 @@ def optimize_meal_plans_service(
         "ok": True,
         "mode": mode_key,
         "mode_label": COMBO_MODES[mode_key]["label"],
+        "optimization_method": "pareto_frontier_multi_objective",
         "city": profile.city,
         "diners_count": n_diners,
         "budget_limit": target_budget,
         "meal_context": meal_ctx,
+        "evaluated_candidates": len(all_plan_objs),
+        "pareto_frontier_size": len(pareto_frontier),
         "plans": chosen_plans,
         "plan_count": len(chosen_plans),
         "what_if": what_if_data,
         "allergen_note": ALLERGEN_DISCLAIMER,
         "course_note": "Meal course labels (starter/main/side/dessert) are inferred from catalogue dish names; no nutritional claims are made.",
     }
+
+
+def _dominates(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    """Return True if plan `a` Pareto-dominates plan `b` across (lower cost, lower ETA, higher avg_rating, higher variety)."""
+    a_cost, b_cost = int(a["total_amount"]), int(b["total_amount"])
+    a_eta, b_eta = int(a["eta_minutes"]), int(b["eta_minutes"])
+    a_rat, b_rat = float(a["avg_rating"]), float(b["avg_rating"])
+    a_var, b_var = len(a.get("courses") or []), len(b.get("courses") or [])
+
+    no_worse = (a_cost <= b_cost) and (a_eta <= b_eta) and (a_rat >= b_rat) and (a_var >= b_var)
+    strictly_better = (a_cost < b_cost) or (a_eta < b_eta) or (a_rat > b_rat) or (a_var > b_var)
+    return no_worse and strictly_better
+
+
+def _extract_pareto_frontier(plans: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Deterministically extract all non-dominated plans from feasible candidates."""
+    frontier: list[dict[str, Any]] = []
+    for cand in plans:
+        if not any(_dominates(other, cand) for other in plans if other is not cand):
+            cand["pareto_optimal"] = True
+            frontier.append(cand)
+        else:
+            cand["pareto_optimal"] = False
+    return frontier
+
+
+def _select_distinct_negotiator_plans(
+    frontier: list[dict[str, Any]],
+    all_plans: list[dict[str, Any]],
+    *,
+    max_plans: int = 3,
+    requested_mode: str = "complete_meal",
+) -> list[dict[str, Any]]:
+    """Select up to 3 genuinely distinct non-dominated recommendations:
+    Best Value, Fastest Delivery, and Best Rated / Balanced Choice.
+    """
+    pool = frontier if frontier else all_plans
+    if not pool:
+        return []
+
+    chosen: list[dict[str, Any]] = []
+    used_rest_ids: set[str] = set()
+
+    def _pick(
+        label: str,
+        role_key: str,
+        key_fn,
+        source_pool: list[dict[str, Any]],
+    ) -> None:
+        if len(chosen) >= max_plans:
+            return
+        available = [p for p in source_pool if p["restaurant"]["restaurant_id"] not in used_rest_ids]
+        if not available:
+            return
+        available.sort(key=key_fn)
+        winner = dict(available[0])
+        winner["pareto_role"] = role_key
+        winner["pareto_label"] = label
+        used_rest_ids.add(winner["restaurant"]["restaurant_id"])
+        chosen.append(winner)
+
+    # Order the 3 distinct Pareto corners so the requested mode leads cleanly
+    roles = [
+        (
+            "Best Value",
+            "best_value",
+            lambda p: (int(p["total_amount"]), -float(p["avg_rating"]), int(p["eta_minutes"]), p["plan_id"]),
+        ),
+        (
+            "Fastest Delivery",
+            "fastest",
+            lambda p: (int(p["eta_minutes"]), int(p["total_amount"]), -float(p["avg_rating"]), p["plan_id"]),
+        ),
+        (
+            "Best Rated" if requested_mode == "top_rated" else "Balanced Choice",
+            "best_rated",
+            lambda p: (-float(p["avg_rating"]), -len(p.get("courses") or []), int(p["total_amount"]), int(p["eta_minutes"]), p["plan_id"]),
+        ),
+    ]
+    if requested_mode == "fastest":
+        roles = [roles[1], roles[0], roles[2]]
+    elif requested_mode in ("top_rated", "complete_meal", "preferred_cuisine", "spice_lover", "my_usual"):
+        roles = [roles[2], roles[0], roles[1]]
+
+    for label, role_key, key_fn in roles:
+        _pick(label, role_key, key_fn, pool)
+
+    # If frontier had fewer than max_plans distinct restaurants, fill remaining slots from all feasible candidates
+    if len(chosen) < max_plans and len(all_plans) > len(chosen):
+        for label, role_key, key_fn in roles:
+            if len(chosen) >= max_plans:
+                break
+            _pick(label, role_key, key_fn, all_plans)
+
+    return chosen
+
+
+def _attach_verified_tradeoffs(plans: list[dict[str, Any]]) -> None:
+    """Compute strictly catalogue-verified price, ETA, and rating trade-offs across selected plans."""
+    if not plans:
+        return
+    if len(plans) == 1:
+        plans[0]["tradeoff_summary"] = "Only feasible non-dominated option under your active constraints."
+        plans[0]["tradeoffs"] = []
+        return
+
+    cheapest = min(plans, key=lambda p: (int(p["total_amount"]), int(p["eta_minutes"])))
+    fastest = min(plans, key=lambda p: (int(p["eta_minutes"]), int(p["total_amount"])))
+    top_rated = max(plans, key=lambda p: (float(p["avg_rating"]), -int(p["total_amount"])))
+
+    for p in plans:
+        notes: list[str] = []
+        cost = int(p["total_amount"])
+        eta = int(p["eta_minutes"])
+        rating = float(p["avg_rating"])
+
+        if p is cheapest and fastest is not p:
+            saved = int(fastest["total_amount"]) - cost
+            extra_eta = eta - int(fastest["eta_minutes"])
+            if saved > 0 and extra_eta > 0:
+                notes.append(
+                    f"Save ₹{saved} by accepting an additional {extra_eta} minutes of estimated delivery time vs {fastest['restaurant']['name']}."
+                )
+            elif saved > 0:
+                notes.append(f"Lowest verified total at ₹{cost} (saves ₹{saved} vs {fastest['restaurant']['name']}).")
+
+        if p is fastest and cheapest is not p:
+            faster_by = int(cheapest["eta_minutes"]) - eta
+            extra_cost = cost - int(cheapest["total_amount"])
+            if faster_by > 0 and extra_cost > 0:
+                notes.append(
+                    f"Arrives ~{faster_by} minutes faster than {cheapest['restaurant']['name']} for ₹{extra_cost} more."
+                )
+            elif faster_by > 0:
+                notes.append(f"Fastest simulated ETA (~{eta} min, {faster_by} min quicker than {cheapest['restaurant']['name']}).")
+
+        if p is top_rated and cheapest is not p:
+            rating_gain = round(rating - float(cheapest["avg_rating"]), 2)
+            extra_cost = cost - int(cheapest["total_amount"])
+            if rating_gain > 0 and extra_cost > 0:
+                notes.append(
+                    f"+{rating_gain:.2f}★ higher dish rating than {cheapest['restaurant']['name']} for ₹{extra_cost} more."
+                )
+            elif rating_gain > 0:
+                notes.append(f"Highest average dish rating ({rating:.2f}★) among selected options.")
+
+        if not notes:
+            notes.append(
+                f"₹{cost} verified total · ~{eta} min simulated ETA · {rating:.2f}★ avg rating."
+            )
+
+        p["tradeoffs"] = notes
+        p["tradeoff_summary"] = notes[0]
