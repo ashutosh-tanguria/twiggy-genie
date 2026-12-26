@@ -1,8 +1,11 @@
 import { defineConfig } from "@playwright/test";
 import fs from "fs";
+import os from "os";
+import path from "path";
 
 const cachedChromium =
-  "/home/ashutosh-tanguria/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome";
+  process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
+  path.join(os.homedir(), ".cache", "ms-playwright", "chromium-1255", "chrome-linux64", "chrome");
 const launchExecutable = fs.existsSync(cachedChromium) ? cachedChromium : undefined;
 
 export default defineConfig({

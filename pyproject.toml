@@ -1,6 +1,10 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "twiggy-genie"
-version = "1.0.0"
+version = "3.0.1"
 description = "Twiggy Genie — AI-native food commerce platform with authenticated remote MCP server and deterministic safety"
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
@@ -22,6 +26,7 @@ dependencies = [
     "google-genai>=1.0.0,<2.0.0",
     "sse-starlette>=2.2.1,<4.0.0",
     "langgraph>=0.3.0,<1.0.0",
+    "opentelemetry-api>=1.28.0,<2.0.0",
 ]
 
 [project.optional-dependencies]
