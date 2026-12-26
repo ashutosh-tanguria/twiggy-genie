@@ -25,10 +25,20 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-twiggy}:${POSTGRES_PASSWORD:-twiggy_change_me}@postgres:5432/${POSTGRES_DB:-twiggy}
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production-to-32-plus-random-chars}
-      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
-      LLM_MODEL: ${LLM_MODEL:-gemini-2.5-flash}
+      LLM_PROVIDER: ${LLM_PROVIDER:-openrouter}
+      LLM_MODEL: ${LLM_MODEL:-}
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0.2}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-2048}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-60}
+      LLM_MAX_TOOL_ITERATIONS: ${LLM_MAX_TOOL_ITERATIONS:-10}
+      LLM_MAX_RETRIES: ${LLM_MAX_RETRIES:-2}
+      LLM_FALLBACK_ENABLED: ${LLM_FALLBACK_ENABLED:-false}
+      LLM_FALLBACK_PROVIDER: ${LLM_FALLBACK_PROVIDER:-gemini}
+      LLM_FALLBACK_MODEL: ${LLM_FALLBACK_MODEL:-}
+      LLM_FALLBACK_API_KEY: ${LLM_FALLBACK_API_KEY:-}
+      LLM_FALLBACK_BASE_URL: ${LLM_FALLBACK_BASE_URL:-}
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:3000}
       MCP_BASE_URL: ${MCP_BASE_URL:-http://localhost:8000/mcp}
       ENFORCE_OPEN_HOURS: ${ENFORCE_OPEN_HOURS:-false}

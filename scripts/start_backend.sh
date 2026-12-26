@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+echo "[twiggy-genie] Verifying or fetching official competition dataset..."
+python3 scripts/download_dataset.py
+
 echo "[twiggy-genie] Running Alembic migrations..."
 alembic upgrade head
 

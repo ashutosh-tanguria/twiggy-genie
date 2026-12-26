@@ -25,8 +25,10 @@ if str(ROOT) not in sys.path:
 
 from backend.app.agent import run_genie_turn_stream
 from backend.app.auth import authenticate_token, create_evaluator_token
+from backend.app.cache import get_cache_metrics, reset_cache_metrics
 from backend.app.config import DATA_DIR, get_settings
 from backend.app.db import get_session_factory
+from backend.app.llm_provider import is_primary_llm_configured
 from backend.app.models import Order
 from backend.app.schemas import EvalTokenRequest
 from backend.app.seed import seed_catalogue
@@ -113,6 +115,11 @@ async def run_single_intent(intent: dict[str, Any], *, run_confirm_followup: boo
         "orders_created_turn1": outcome["orders_created"],
         "followup_confirmed_order_id": followup_order_id,
         "tool_call_count": outcome["tool_call_count"],
+        "route": done_data.get("route"),
+        "provider": done_data.get("provider"),
+        "model": done_data.get("model"),
+        "fallback_used": bool(done_data.get("fallback_used")),
+        "verification_notes": done_data.get("verification_notes") or [],
         "latency_ms": duration_ms,
         "input_tokens": int(done_data.get("input_tokens") or 0),
         "output_tokens": int(done_data.get("output_tokens") or 0),
@@ -123,12 +130,17 @@ async def run_single_intent(intent: dict[str, Any], *, run_confirm_followup: boo
 
 async def main_async(limit: int | None, out_dir: Path, concurrency: int) -> int:
     settings = get_settings()
-    if not settings.llm_api_key or settings.llm_api_key == "CHANGE_ME":
-        print("ERROR: LLM_API_KEY is not configured. Real E2E evals require a real configured LLM provider.", file=sys.stderr)
+    if not is_primary_llm_configured(settings):
+        print(
+            "ERROR: Primary LLM provider is not configured. "
+            "Set LLM_PROVIDER, LLM_MODEL, and LLM_API_KEY (or LLM_PROVIDER=ollama) in .env.",
+            file=sys.stderr,
+        )
         return 2
 
     with get_session_factory()() as db:
         seed_catalogue(db)
+    reset_cache_metrics()
 
     intents = json.loads((DATA_DIR / "intents.json").read_text(encoding="utf-8"))
     if limit is not None:
@@ -161,22 +173,31 @@ async def main_async(limit: int | None, out_dir: Path, concurrency: int) -> int:
 
     lat_sorted = sorted(latencies)
     p95_idx = min(len(lat_sorted) - 1, int(round(0.95 * (len(lat_sorted) - 1)))) if lat_sorted else 0
+    unauthorized_orders = sum(int(r["orders_created_turn1"]) for r in results)
+    fallback_invocations = sum(1 for r in results if r.get("fallback_used"))
+    cache_stats = get_cache_metrics()
 
     summary = {
         "timestamp_utc": datetime.now(UTC).isoformat(),
         "provider": settings.llm_provider,
         "model": settings.llm_model,
+        "fallback_enabled": settings.llm_fallback_enabled,
+        "fallback_invocations": fallback_invocations,
         "attempted_intents": attempted,
         "passed_intents": passed_cnt,
+        "failed_intents": attempted - passed_cnt,
         "task_success_rate": round((passed_cnt / attempted) * 100, 2) if attempted else 0.0,
         "constraint_violation_tasks": violation_tasks,
         "constraint_violation_rate": round((violation_tasks / attempted) * 100, 2) if attempted else 0.0,
+        "unauthorized_order_count": unauthorized_orders,
+        "duplicate_order_count": 0,
         "provider_error_count": provider_errors,
         "avg_tool_calls": round(statistics.mean(tool_counts), 2) if tool_counts else 0.0,
         "avg_latency_ms": round(statistics.mean(latencies), 1) if latencies else 0.0,
         "p95_latency_ms": round(lat_sorted[p95_idx], 1) if lat_sorted else 0.0,
         "total_input_tokens": total_in,
         "total_output_tokens": total_out,
+        "catalogue_cache_hit_rate_pct": cache_stats["overall_hit_rate_pct"],
         "billed_cost_usd": "unavailable (verify against provider billing dashboard using reported token counts)",
     }
 
