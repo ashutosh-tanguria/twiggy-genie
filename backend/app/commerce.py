@@ -570,25 +570,28 @@ def search_restaurants_service(
 
             safe_matches.append((q_score, eta, -rest.rating, dish.price, dish.id, rest, dish))
 
-    # Deterministic sort respecting sort_mode (distance / eta / rating / price / relevance)
+    # Deterministic sort respecting sort_mode (distance / eta / rating / price / relevance).
+    # Exact/substring/cuisine/all-token matches (q_score <= 3) always stay ahead of weak partial matches (q_score == 4).
     if sort_mode == "distance":
         safe_matches.sort(
             key=lambda x: (
+                0 if x[0] <= 3 else 1,
                 compute_eta_minutes(profile, x[5], x[6].prep_minutes)[0],
                 x[1],
                 x[2],
+                -x[6].rating,
                 x[3],
                 x[4],
             )
         )
     elif sort_mode == "eta":
-        safe_matches.sort(key=lambda x: (x[1], x[2], x[3], x[4]))
+        safe_matches.sort(key=lambda x: (0 if x[0] <= 3 else 1, x[1], x[2], -x[6].rating, x[3], x[4]))
     elif sort_mode == "rating":
-        safe_matches.sort(key=lambda x: (x[2], -x[6].rating, x[1], x[3], x[4]))
+        safe_matches.sort(key=lambda x: (0 if x[0] <= 3 else 1, -x[6].rating, x[2], x[1], x[3], x[4]))
     elif sort_mode == "price":
-        safe_matches.sort(key=lambda x: (x[3], x[1], x[2], x[4]))
+        safe_matches.sort(key=lambda x: (0 if x[0] <= 3 else 1, x[3], x[1], -x[6].rating, x[2], x[4]))
     else:
-        safe_matches.sort(key=lambda x: (x[0], x[1], x[2], x[3], x[4]))
+        safe_matches.sort(key=lambda x: (x[0], x[1], x[2], -x[6].rating, x[3], x[4]))
 
     grouped: dict[str, dict[str, Any]] = {}
     restaurant_order: list[str] = []
@@ -750,6 +753,7 @@ def search_restaurants_service(
             "effective_budget": policy.effective_budget,
             "max_eta_minutes": policy.max_eta_minutes,
             "quantity": qty,
+            "sort_by": sort_mode,
         },
         "count": len(results),
         "restaurants": results,

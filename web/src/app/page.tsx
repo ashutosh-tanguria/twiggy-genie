@@ -340,7 +340,7 @@ export default function TwiggyGenieApp() {
             <div className="font-display font-bold text-sm text-charcoal leading-tight">
               Twiggy Genie
             </div>
-            <div className="text-[10px] text-stoneMuted">AI Food Concierge · v2.0</div>
+            <div className="text-[10px] text-stoneMuted">AI Food Concierge · v3.0.1</div>
           </div>
         </div>
         <button

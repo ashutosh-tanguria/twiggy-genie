@@ -200,6 +200,7 @@ def compact_tool_result_for_llm(tool_name: str, result: dict[str, Any]) -> dict[
                     "veg_type": d["veg_type"],
                     "spice_level": d["spice_level"],
                     "eta_minutes": d["eta_minutes"],
+                    "rating": d["rating"],
                     **({"jain": True} if d.get("jain_friendly") else {}),
                     **({"allergens": d["allergens"]} if d.get("allergens") else {}),
                 }
@@ -257,6 +258,11 @@ _HALLUCINATED_PLACED_RE = re.compile(
     re.I,
 )
 _DISH_ID_RE = re.compile(r"\b(D\d{4})\b")
+_UNSUPPORTED_SIDE_CLAIM_RE = re.compile(
+    r"\b(?:(?:comes|served|paired|accompanied)\s+(?:with|by)|includes?\s+(?:a\s+|free\s+|complimentary\s+)?)"
+    r"[^.!?\n]{0,40}\b(raita|salan|chutney|sambar|rasam|papad|salad|naan|roti|paratha|rice|gravy|curd|yogurt|pickle|achar|dip|sauce|fries|lassi)\b",
+    re.I,
+)
 
 
 def verify_grounded_response(
@@ -266,11 +272,12 @@ def verify_grounded_response(
     latest_preview: dict[str, Any] | None,
     recent_order_ids: set[str],
     known_dish_ids: set[str],
+    known_dish_names: set[str] | None = None,
 ) -> tuple[str, list[str]]:
     """Deterministic self-verification against real database & tool outputs.
 
     Prevents the LLM from falsely claiming an order was placed when no order exists,
-    or citing fabricated dish IDs not observed in tool results/cart.
+    citing fabricated dish IDs, or asserting unsupported included sides not present in dish names.
     """
     notes: list[str] = []
     text = (final_text or "").strip()
@@ -306,6 +313,20 @@ def verify_grounded_response(
     if ungrounded_dishes:
         notes.append(f"UNGROUNDED_DISH_IDS:{','.join(sorted(ungrounded_dishes))}")
 
+    # 4. Catch unsupported included-side claims (catalogue has dish names only, no side/ingredient lists)
+    lower_names = {n.lower() for n in (known_dish_names or set()) if n}
+    unsupported_sides: set[str] = set()
+    for m in _UNSUPPORTED_SIDE_CLAIM_RE.finditer(text):
+        side_word = m.group(1).lower()
+        if not any(side_word in dn for dn in lower_names):
+            unsupported_sides.add(side_word)
+    if unsupported_sides:
+        notes.append(f"UNSUPPORTED_SIDE_CLAIM_FLAGGED:{','.join(sorted(unsupported_sides))}")
+        text += (
+            "\n\n*Catalogue note: The supplied catalogue lists dish names, prices, ETAs, ratings, spice levels, "
+            "and declared allergens only — it does not specify included sides or full ingredient lists.*"
+        )
+
     return text, notes
 
 
@@ -338,6 +359,7 @@ def build_agent_loop_graph(
     emit_event: Callable[[dict[str, Any]], None],
     seen_calls: set[str],
     known_dish_ids: set[str],
+    known_dish_names: set[str] | None = None,
     recent_order_ids: set[str],
     runtime_refs: dict[str, Any],
 ):
@@ -553,6 +575,7 @@ def build_agent_loop_graph(
             latest_preview=runtime_refs.get("latest_preview"),
             recent_order_ids=recent_order_ids,
             known_dish_ids=known_dish_ids,
+            known_dish_names=known_dish_names,
         )
         return {"final_text": verified_text, "verification_notes": notes}
 

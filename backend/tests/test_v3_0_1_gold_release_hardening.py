@@ -20,6 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.agent import approve_confirmation_action
+from backend.app.agent_graph import compact_tool_result_for_llm, verify_grounded_response
 from backend.app.auth import authenticate_token, create_evaluator_token
 from backend.app.commerce import add_to_cart_service, preview_order_service, search_restaurants_service
 from backend.app.config import PROJECT_ROOT, get_settings
@@ -34,6 +35,7 @@ from backend.app.groups import (
     create_group_session_service,
     preview_group_order_service,
 )
+from backend.app.mcp_server import get_genie_tool_schemas
 from backend.app.models import Dish, Order, Restaurant
 from backend.app.observability import metrics
 from backend.app.optimizer import _dominates, _extract_pareto_frontier, optimize_meal_plans_service
@@ -314,3 +316,79 @@ def test_d14_multi_constraint_near_miss_and_what_if_preserves_hard_safety(db_ses
     blocked_add = add_to_cart_service(db_session, user, alts[0]["dish_id"], 1)
     assert blocked_add["ok"] is False
     assert blocked_add["code"] == "BUDGET_EXCEEDED"
+
+
+def test_d15_ranking_accuracy_sort_by_and_unsupported_side_grounding(db_session: Session):
+    """Verify sort_by ranking accuracy, get_menu rating preservation, and unsupported-side grounding check."""
+    import asyncio
+
+    tok = create_evaluator_token(
+        db_session, EvalTokenRequest(diet="veg", allergens=[], city="Bengaluru", budget=1000)
+    )
+    user, _ = authenticate_token(db_session, tok)
+
+    # 1. MCP search_restaurants schema exposes sort_by cleanly
+    schemas = asyncio.run(get_genie_tool_schemas())
+    sr_schema = next(s for s in schemas if s["name"] == "search_restaurants")
+    assert "sort_by" in sr_schema["parameters"]["properties"]
+
+    # 2. sort_by="rating" ranks highest-rated matching dish first
+    by_rating = search_restaurants_service(db_session, user, query="dosa", sort_by="rating", limit=5)
+    assert by_rating["ok"] is True and by_rating["count"] >= 2
+    assert by_rating["applied_constraints"]["sort_by"] == "rating"
+    top_ratings = [r["matching_dishes"][0]["rating"] for r in by_rating["restaurants"]]
+    assert top_ratings == sorted(top_ratings, reverse=True)
+
+    # 3. sort_by="price" ranks lowest-priced matching dish first
+    by_price = search_restaurants_service(db_session, user, query="dosa", sort_by="price", limit=5)
+    assert by_price["ok"] is True and by_price["count"] >= 2
+    assert by_price["applied_constraints"]["sort_by"] == "price"
+    top_prices = [r["matching_dishes"][0]["price"] for r in by_price["restaurants"]]
+    assert top_prices == sorted(top_prices)
+
+    # 4. compact_tool_result_for_llm preserves dish rating on get_menu
+    compact_menu = compact_tool_result_for_llm(
+        "get_menu",
+        {
+            "ok": True,
+            "restaurant": {"restaurant_id": "R001", "name": "Test Rest", "cuisine": "South Indian", "rating": 4.5, "eta_minutes": 25},
+            "dish_count": 1,
+            "dishes": [
+                {
+                    "dish_id": "D0001",
+                    "name": "Masala Dosa",
+                    "price": 180,
+                    "veg_type": "veg",
+                    "spice_level": 2,
+                    "eta_minutes": 25,
+                    "rating": 4.8,
+                    "allergens": [],
+                }
+            ],
+            "blocked_counts": {},
+        },
+    )
+    assert compact_menu["dishes"][0]["rating"] == 4.8
+
+    # 5. verify_grounded_response flags unsupported side claims not in dish names, while allowing genuine dish names
+    flagged_txt, flagged_notes = verify_grounded_response(
+        "I recommend Veg Biryani (D0001) — it comes with raita and mirchi ka salan!",
+        latest_order=None,
+        latest_preview=None,
+        recent_order_ids=set(),
+        known_dish_ids={"D0001"},
+        known_dish_names={"Veg Biryani"},
+    )
+    assert any(n.startswith("UNSUPPORTED_SIDE_CLAIM_FLAGGED:") for n in flagged_notes)
+    assert "does not specify included sides" in flagged_txt
+
+    clean_txt, clean_notes = verify_grounded_response(
+        "I recommend Idli Sambar (D0002) — served with sambar as listed in its name.",
+        latest_order=None,
+        latest_preview=None,
+        recent_order_ids=set(),
+        known_dish_ids={"D0002"},
+        known_dish_names={"Idli Sambar"},
+    )
+    assert not any(n.startswith("UNSUPPORTED_SIDE_CLAIM_FLAGGED:") for n in clean_notes)
+    assert "does not specify included sides" not in clean_txt

@@ -207,6 +207,7 @@ def build_mcp_server(*, stateless_http: bool = True) -> FastMCP:
         description=(
             "Search open restaurants and safe matching dishes in the authenticated user's profile city. "
             "Enforces profile + persisted chat diet, allergen, budget, and ETA rules automatically. "
+            "Supports sort_by in ('relevance', 'rating', 'price', 'eta', 'distance'). "
             "Returns matching dishes, applied constraints, and safe near-miss explanations if no exact match."
         ),
         meta={"ui": {"resourceUri": "ui://twiggy-genie/recommendations"}},
@@ -226,6 +227,7 @@ def build_mcp_server(*, stateless_http: bool = True) -> FastMCP:
         max_spice_level: int | None = None,
         quantity: int = 1,
         limit: int = 10,
+        sort_by: str = "relevance",
     ) -> dict[str, Any]:
         with get_session_factory()() as db:
             user = _load_mcp_user(db)
@@ -250,6 +252,7 @@ def build_mcp_server(*, stateless_http: bool = True) -> FastMCP:
                 max_spice_level=max_spice_level,
                 quantity=quantity,
                 limit=limit,
+                sort_by=sort_by,
             )
 
     @mcp.tool(

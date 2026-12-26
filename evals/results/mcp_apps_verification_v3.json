@@ -1,6 +1,6 @@
 {
-  "base_url": "http://127.0.0.1:8000",
-  "mcp_endpoint": "http://127.0.0.1:8000/mcp",
+  "base_url": "https://twiggy-genie-jh1y.onrender.com",
+  "mcp_endpoint": "https://twiggy-genie-jh1y.onrender.com/mcp",
   "verification_levels": {
     "resource_discovery_verified": true,
     "resource_retrieval_verified": true,

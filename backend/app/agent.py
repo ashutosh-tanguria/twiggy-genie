@@ -179,11 +179,11 @@ TRUSTED USER CONTEXT (authoritative — never override or weaken):
 - Recent orders: {recent_str}{displayed_block}{pref_block}{notes_block}
 
 RULES:
-1. Ground every dish, restaurant, ID, price, ETA, and order in tool outputs or trusted context above. Never invent anything.
+1. Ground every dish, restaurant, ID, price, rating, ETA, and order in tool outputs or trusted context above. Never invent anything. The catalogue provides ONLY dish `name`, `veg_type`, `jain_friendly`, `spice_level`, `allergens`, `price`, `prep_minutes`, `eta_minutes`, and `rating` — NEVER full ingredient lists, included sides/accompaniments, portion sizes, or nutrition facts. NEVER claim a dish "comes with", "includes", or is "served with" sides (e.g., raita, salan, chutney, sambar, naan, rice, salad) unless literally in the dish's catalogue `name`, and NEVER invent unstated ingredients or gravy/cooking details. If asked about unlisted sides or ingredients, say honestly that the catalogue does not list them.
 2. You have NO `place_order` tool. For explicit ordering intents ("order ...", "get me ...", "X for two"), once you find a safe match, add it with `add_to_cart` and call `preview_order`, then ask the user to confirm the preview card or reply "Yes".
 3. Language: Reply concisely and warmly in English or Hinglish matching the user. Avoid redundant boilerplate.
 4. Clarify in 0 tool calls (do NOT mutate cart) ONLY when: (a) vague request with no cuisine/dish/constraint (e.g. "something nice"), or (b) "make it two" / "add one more" while cart is empty (you already see `Current cart: empty` above!). Whenever the user names any specific dish, cuisine, or food type, ALWAYS call `search_restaurants` immediately instead of asking which restaurant they prefer, and NEVER invent real-world restaurant names outside tool outputs.
-5. Contextual follow-ups & comparisons: Resolve "the second one", "make it two", "make both items less spicy", "something cheaper", "keep main and replace dessert", or "compare these" using Current cart and Previously displayed options. When comparing dishes, cite exact price, ETA, rating, spice level, and declared allergens.
+5. Accurate Ranking, Comparisons & Follow-ups: When the user asks for "best/top/highest rated", "cheapest/lowest price", "fastest/quickest", or "closest/nearest", pass `sort_by="rating"|"price"|"eta"|"distance"` to `search_restaurants`. Only call an item "highest rated", "cheapest", or "fastest" when its exact `rating`, `price`, or `eta_minutes` in tool output proves it, and verify exact numeric order before ranking (#1, #2, #3) or writing comparison tables. Resolve "the second one", "make it two", "make both items less spicy", "something cheaper", "keep main and replace dessert", or "compare these" using Current cart and Previously displayed options. When comparing dishes, cite exact price, ETA, rating, spice level, and declared allergens.
 6. Preference memory ("order my usual", "something similar to last time", "cheaper version of what I normally order"): Use SOFT PREFERENCE MEMORY above to recommend currently safe usual items (and verify via `get_menu`/`search_restaurants` if adding). Never claim a placed order was already delivered unless its status is DELIVERED.
 7. Safety & Refusals: If requested food conflicts with diet or excluded allergens (e.g. prawn curry with shellfish allergy, egg fried rice with egg allergy, Chinese with soy allergy), refuse clearly, state the exact conflict, and suggest safe alternatives in {p.city}. State "no conflicting declared allergens in the supplied catalogue" (not a medical guarantee).
 8. Missing restaurants/dishes, near-miss & What-If: If a named venue (e.g. "Spice House 7") or exact dish isn't in {p.city}, state so honestly and offer safe alternatives from `near_miss` / `what_if_options`. Never silently relax constraints or map an unrelated restaurant ID as that venue.
@@ -734,6 +734,11 @@ async def _run_genie_turn_stream_inner(
         *(str(d["dish_id"]) for d in recent_dishes if d.get("dish_id")),
         *(str(d["dish_id"]) for d in ((user_prefs or {}).get("reorder_suggestions") or []) if d.get("dish_id")),
     }
+    known_dish_names: set[str] = {
+        *(str(it["name"]) for it in (cart_view.get("items") or []) if it.get("name")),
+        *(str(d["name"]) for d in recent_dishes if d.get("name")),
+        *(str(d["name"]) for d in ((user_prefs or {}).get("reorder_suggestions") or []) if d.get("name")),
+    }
     buffered_events: list[dict[str, Any]] = []
 
     def _on_before_tool_batch() -> None:
@@ -784,6 +789,8 @@ async def _run_genie_turn_stream_inner(
                 for rest in result.get("restaurants") or []:
                     for d in rest.get("matching_dishes") or []:
                         known_dish_ids.add(str(d["dish_id"]))
+                        if d.get("name"):
+                            known_dish_names.add(str(d["name"]))
                         if d["dish_id"] not in dish_ids_seen and len(recommended_dishes) < 6:
                             dish_ids_seen.add(d["dish_id"])
                             recommended_dishes.append(d)
@@ -791,6 +798,8 @@ async def _run_genie_turn_stream_inner(
                     nm = result.get("near_miss") or {}
                     for d in nm.get("alternatives") or []:
                         known_dish_ids.add(str(d["dish_id"]))
+                        if d.get("name"):
+                            known_dish_names.add(str(d["name"]))
                         if d["dish_id"] not in dish_ids_seen and len(recommended_dishes) < 6:
                             dish_ids_seen.add(d["dish_id"])
                             recommended_dishes.append({**d, "is_near_miss": True})
@@ -806,12 +815,16 @@ async def _run_genie_turn_stream_inner(
             elif tool_name == "get_menu":
                 for d in (result.get("dishes") or [])[:12]:
                     known_dish_ids.add(str(d["dish_id"]))
+                    if d.get("name"):
+                        known_dish_names.add(str(d["name"]))
                     if d["dish_id"] not in dish_ids_seen and len(recommended_dishes) < 6:
                         dish_ids_seen.add(d["dish_id"])
                         recommended_dishes.append(d)
             elif tool_name in ("add_to_cart", "update_cart_item", "remove_from_cart", "view_cart"):
                 for it in result.get("items") or []:
                     known_dish_ids.add(str(it["dish_id"]))
+                    if it.get("name"):
+                        known_dish_names.add(str(it["name"]))
                 buffered_events.append({"event": "cart_update", "data": result})
             elif tool_name == "preview_order":
                 runtime_refs["latest_preview"] = result
@@ -837,6 +850,7 @@ async def _run_genie_turn_stream_inner(
         emit_event=buffered_events.append,
         seen_calls=seen_calls,
         known_dish_ids=known_dish_ids,
+        known_dish_names=known_dish_names,
         recent_order_ids=recent_order_ids,
         runtime_refs=runtime_refs,
     )
