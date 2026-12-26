@@ -111,9 +111,12 @@ def _safe_dish_summary(
     dish: Dish,
     restaurant: Restaurant,
     profile: Profile,
+    *,
+    excluded_allergens: set[str] | list[str] | None = None,
 ) -> dict[str, Any]:
     dist_km, travel_mins, eta_mins = compute_eta_minutes(profile, restaurant, dish.prep_minutes)
-    trust = assess_dish_trust(dish, excluded_allergens=profile.allergens or [])
+    eff_excluded = excluded_allergens if excluded_allergens is not None else (profile.allergens or [])
+    trust = assess_dish_trust(dish, excluded_allergens=eff_excluded)
     return {
         "dish_id": dish.id,
         "restaurant_id": restaurant.id,
@@ -591,7 +594,9 @@ def search_restaurants_service(
             restaurant_order.append(rest.id)
             grouped[rest.id] = {"restaurant": rest, "dishes": []}
         if len(grouped[rest.id]["dishes"]) < 5:
-            grouped[rest.id]["dishes"].append(_safe_dish_summary(dish, rest, profile))
+            grouped[rest.id]["dishes"].append(
+                _safe_dish_summary(dish, rest, profile, excluded_allergens=policy.excluded_allergens)
+            )
 
     results = [
         _safe_restaurant_summary(grouped[rid]["restaurant"], profile, grouped[rid]["dishes"])
@@ -802,7 +807,7 @@ def get_menu_service(
             continue
         if max_spice_level is not None and dish.spice_level > max_spice_level:
             continue
-        summary = _safe_dish_summary(dish, restaurant, profile)
+        summary = _safe_dish_summary(dish, restaurant, profile, excluded_allergens=policy.excluded_allergens)
         if summary["price"] > policy.effective_budget:
             blocked_summary["BUDGET_EXCEEDED"] = blocked_summary.get("BUDGET_EXCEEDED", 0) + 1
             continue

@@ -28,6 +28,7 @@ from backend.app.commerce import (
     _get_or_create_cart,
     _load_city_catalogue,
 )
+from backend.app.config import get_settings
 from backend.app.models import User
 from backend.app.policies import (
     ALLERGEN_DISCLAIMER,
@@ -662,7 +663,7 @@ def optimize_meal_plans_service(
             "courses": sorted(courses_set),
             "reason": "; ".join(reason_bits) + ".",
             "constraints_satisfied": constraints_satisfied,
-            "requires_high_value_ack": total_cost > 2000,
+            "requires_high_value_ack": total_cost > get_settings().high_value_threshold_inr,
             "trust": plan_trust,
             "allergen_note": ALLERGEN_DISCLAIMER,
         }

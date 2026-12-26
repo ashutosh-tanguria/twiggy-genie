@@ -29,8 +29,9 @@ def build_engine(database_url: str | None = None) -> Engine:
     if url.startswith("sqlite"):
         connect_args = {"check_same_thread": False, "timeout": 30}
     else:
-        kwargs["pool_size"] = 10
-        kwargs["max_overflow"] = 20
+        kwargs["pool_size"] = 20
+        kwargs["max_overflow"] = 30
+        kwargs["pool_timeout"] = 20
     engine = create_engine(url, connect_args=connect_args, **kwargs)
 
     if url.startswith("sqlite"):

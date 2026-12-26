@@ -267,6 +267,7 @@ class AddGroupItemRequest(BaseModel):
 
 class ApproveGroupOrderRequest(BaseModel):
     confirmation_id: str = Field(min_length=1, max_length=128)
+    confirm_high_value_step: bool = False
 
 
 class RevokeMcpTokenRequest(BaseModel):
@@ -278,6 +279,36 @@ class MintMcpTokenRequest(BaseModel):
     label: str = Field(default="Personal MCP Client", min_length=1, max_length=80)
     ttl_minutes: int = Field(default=1440, ge=15, le=10080)
     scopes: list[str] | None = None
+
+    @field_validator("scopes")
+    @classmethod
+    def _v_scopes(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return None
+        allowed = {
+            "catalogue:read",
+            "cart:read",
+            "cart:write",
+            "orders:preview",
+            "orders:place",
+            "orders:track",
+            "orders:cancel",
+        }
+        if len(v) == 0:
+            raise ValueError(f"At least one valid MCP scope is required. Allowed: {', '.join(sorted(allowed))}")
+        cleaned: list[str] = []
+        invalid: list[str] = []
+        for raw in v:
+            s = raw.strip()
+            if s in allowed:
+                cleaned.append(s)
+            else:
+                invalid.append(raw)
+        if invalid:
+            raise ValueError(
+                f"Invalid MCP scope(s): {', '.join(invalid)}. Allowed: {', '.join(sorted(allowed))}"
+            )
+        return list(dict.fromkeys(cleaned))
 
 
 class FoodPassportUpdateRequest(BaseModel):

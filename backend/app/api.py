@@ -25,6 +25,7 @@ from backend.app.auth import (
     list_user_mcp_tokens,
     login_user,
     profile_to_response,
+    require_ops_access,
     revoke_mcp_token_by_jti,
     revoke_token,
     signup_user,
@@ -64,7 +65,7 @@ from backend.app.config import (
     SUPPORTED_DIETS,
     get_settings,
 )
-from backend.app.db import get_db
+from backend.app.db import get_db, get_session_factory
 from backend.app.food_passport import (
     export_food_passport_service,
     get_food_passport_service,
@@ -148,7 +149,7 @@ def health_check(db: Session = Depends(get_db)) -> dict[str, Any]:
     return {
         "ok": True,
         "service": "twiggy-genie-api",
-        "version": "3.0.0",
+        "version": "3.0.1",
         "restaurants": r_count,
         "dishes": d_count,
         "mcp_endpoint": "/mcp",
@@ -168,7 +169,7 @@ def health_check(db: Session = Depends(get_db)) -> dict[str, Any]:
 @router.get("/healthz")
 def liveness_probe() -> dict[str, Any]:
     """Lightweight process liveness probe (no DB round-trip)."""
-    return {"ok": True, "status": "alive", "version": "3.0.0"}
+    return {"ok": True, "status": "alive", "version": "3.0.1"}
 
 
 @router.get("/readyz")
@@ -189,11 +190,10 @@ def readiness_probe(db: Session = Depends(get_db)) -> dict[str, Any]:
 
 @router.get("/api/ops/metrics")
 def api_ops_metrics(
-    request: Request,
-    _user: User = Depends(get_current_user),
+    _ops: dict[str, Any] = Depends(require_ops_access),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    """Restricted operational diagnostics (requires authentication; never exposes user PII or prompts)."""
+    """Restricted operational diagnostics (requires operational authorization via X-Ops-Key or ops role)."""
     from sqlalchemy import text
 
     db_ok = True
@@ -203,19 +203,18 @@ def api_ops_metrics(
         db_ok = False
     return {
         "ok": True,
-        "version": "3.0.0",
+        "version": "3.0.1",
         "db_healthy": db_ok,
         "cache": get_cache_metrics(),
         "circuit_breakers": get_circuit_breaker_status(),
         "telemetry": metrics.snapshot(),
-        "client_host": request.client.host if request.client else "unknown",
     }
 
 
 @router.get("/api/meta")
 def get_metadata() -> dict[str, Any]:
     return {
-        "version": "3.0.0",
+        "version": "3.0.1",
         "cities": list(SUPPORTED_CITIES),
         "city_centers": {c: {"lat": v[0], "lng": v[1]} for c, v in CITY_CENTERS.items()},
         "city_neighborhoods": CITY_NEIGHBORHOODS,
@@ -592,33 +591,52 @@ async def api_stream_order_tracking(
     order_id: str,
     request: Request,
     token: str | None = Query(default=None),
-    db: Session = Depends(get_db),
 ):
-    """Live SSE order status stream. Supports Authorization header or ?token= for EventSource clients."""
+    """Live SSE order status stream using short-lived DB sessions per poll (never holds pool slots open)."""
     auth_header = request.headers.get("authorization", "")
     raw_token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else (token or "")
     if not raw_token:
         raise HTTPException(status_code=401, detail={"ok": False, "code": "AUTH_REQUIRED", "message": "Missing token."})
-    user, _ = authenticate_token(db, raw_token)
-    initial = track_order_service(db, user, order_id)
-    if not initial.get("ok"):
-        raise HTTPException(status_code=404, detail=initial)
+
+    with get_session_factory()() as init_db:
+        user, payload = authenticate_token(init_db, raw_token)
+        if payload.get("typ") == "mcp_personal":
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "ok": False,
+                    "code": "MCP_TOKEN_REST_FORBIDDEN",
+                    "message": "Personal MCP tokens are restricted to the /mcp endpoint.",
+                },
+            )
+        user_id = user.id
+        initial = track_order_service(init_db, user, order_id)
+        if not initial.get("ok"):
+            raise HTTPException(status_code=404, detail=initial)
 
     async def event_gen():
+        metrics.sse_opened()
         last_status = None
-        for _ in range(180):
-            if await request.is_disconnected():
-                break
-            res = track_order_service(db, user, order_id)
-            if not res.get("ok"):
-                break
-            order = res["order"]
-            if order["status"] != last_status:
-                last_status = order["status"]
-                yield {"event": "order_status", "data": json.dumps(order)}
-            if order["status"] in ("DELIVERED", "CANCELLED"):
-                break
-            await asyncio.sleep(2.5)
+        try:
+            for _ in range(180):
+                if await request.is_disconnected():
+                    break
+                with get_session_factory()() as poll_db:
+                    u = poll_db.get(User, user_id)
+                    if u is None:
+                        break
+                    res = track_order_service(poll_db, u, order_id)
+                if not res.get("ok"):
+                    break
+                order = res["order"]
+                if order["status"] != last_status:
+                    last_status = order["status"]
+                    yield {"event": "order_status", "data": json.dumps(order)}
+                if order["status"] in ("DELIVERED", "CANCELLED"):
+                    break
+                await asyncio.sleep(2.5)
+        finally:
+            metrics.sse_closed()
 
     return EventSourceResponse(
         event_gen(),
@@ -1040,10 +1058,26 @@ def api_preview_group(
 def api_approve_group(
     session_id: str,
     req: ApproveGroupOrderRequest,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    return approve_group_order_service(db, user, session_id, req.confirmation_id)
+    payload = {"session_id": session_id, **req.model_dump()}
+    rec_id, replay = lookup_idempotency_record(db, user.id, "group_approve", idempotency_key, payload)
+    if replay is not None:
+        return replay
+    res = approve_group_order_service(
+        db,
+        user,
+        session_id,
+        req.confirmation_id,
+        confirm_high_value_step=req.confirm_high_value_step,
+    )
+    if res.get("ok"):
+        store_idempotency_record(
+            db, record_id=rec_id, user_id=user.id, endpoint="group_approve", payload=payload, response=res
+        )
+    return res
 
 
 # =============================================================================

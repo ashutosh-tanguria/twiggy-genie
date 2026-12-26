@@ -17,6 +17,7 @@ Security & privacy invariants:
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from sqlalchemy import select
@@ -260,7 +261,10 @@ def update_food_passport_service(
         if isinstance(household_preferences.get("default_diners"), int):
             hh_clean["default_diners"] = max(1, min(household_preferences["default_diners"], 8))
         if isinstance(household_preferences.get("shared_diet"), str) and household_preferences["shared_diet"].strip():
-            hh_clean["shared_diet"] = normalize_diet(household_preferences["shared_diet"])
+            try:
+                hh_clean["shared_diet"] = normalize_diet(household_preferences["shared_diet"])
+            except ValueError as exc:
+                return {"ok": False, "code": "INVALID_SCHEMA", "message": str(exc)}
         if isinstance(household_preferences.get("notes"), str):
             hh_clean["notes"] = household_preferences["notes"].strip()[:160]
         p.household_preferences = hh_clean
@@ -298,6 +302,18 @@ def import_food_passport_service(
     """
     if not isinstance(payload, dict):
         return {"ok": False, "code": "INVALID_SCHEMA", "message": "Food Passport payload must be a JSON object."}
+
+    try:
+        serialized_size = len(json.dumps(payload, separators=(",", ":")).encode("utf-8"))
+    except (TypeError, ValueError):
+        return {"ok": False, "code": "INVALID_SCHEMA", "message": "Food Passport payload is not valid JSON."}
+    if serialized_size > 16384:
+        return {
+            "ok": False,
+            "code": "PAYLOAD_TOO_LARGE",
+            "message": "Food Passport import exceeds the 16 KB safety limit.",
+        }
+
     if payload.get("schema_version") != PASSPORT_SCHEMA_VERSION:
         return {
             "ok": False,
@@ -305,9 +321,24 @@ def import_food_passport_service(
             "message": f"Expected schema_version '{PASSPORT_SCHEMA_VERSION}'.",
         }
 
-    # Reject any payload attempting to smuggle credentials or tokens
-    forbidden_keys = {"token", "password", "password_hash", "jwt", "api_key", "secret", "address", "lat", "lng"}
-    leaked = sorted(forbidden_keys & {k.lower() for k in payload.keys()})
+    # Recursively reject any payload attempting to smuggle credentials, tokens, or PII anywhere in tree
+    forbidden_keys = {"token", "password", "password_hash", "jwt", "api_key", "secret", "address", "lat", "lng", "email"}
+    leaked_set: set[str] = set()
+
+    def _scan_keys(obj: Any, depth: int = 0) -> None:
+        if depth > 8:
+            return
+        if isinstance(obj, dict):
+            for k, v in obj.items():
+                if isinstance(k, str) and k.lower() in forbidden_keys:
+                    leaked_set.add(k.lower())
+                _scan_keys(v, depth + 1)
+        elif isinstance(obj, list):
+            for item in obj[:50]:
+                _scan_keys(item, depth + 1)
+
+    _scan_keys(payload)
+    leaked = sorted(leaked_set)
     if leaked:
         return {
             "ok": False,

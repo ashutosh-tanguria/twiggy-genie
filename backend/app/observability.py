@@ -25,7 +25,7 @@ from typing import Any
 from opentelemetry import trace
 
 logger = logging.getLogger("twiggy_genie.ops")
-tracer = trace.get_tracer("twiggy-genie-api", "3.0.0")
+tracer = trace.get_tracer("twiggy-genie-api", "3.0.1")
 
 _REDACT_PATTERNS = [
     (re.compile(r"Bearer\s+[A-Za-z0-9\-_\.=]+", re.I), "Bearer [REDACTED]"),

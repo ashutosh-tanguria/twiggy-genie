@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import time
 import uuid
 from collections import defaultdict, deque
@@ -8,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError
-from fastapi import Depends, HTTPException, Request, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -84,11 +85,26 @@ DEFAULT_SAFE_MCP_SCOPES: tuple[str, ...] = (
 
 
 def normalize_mcp_scopes(scopes: list[str] | None, *, include_place_order: bool = False) -> list[str]:
-    if not scopes:
-        base = list(ALL_MCP_SCOPES if include_place_order else DEFAULT_SAFE_MCP_SCOPES)
-        return base
-    valid = [s.strip() for s in scopes if isinstance(s, str) and s.strip() in ALL_MCP_SCOPES]
-    return list(dict.fromkeys(valid)) or list(DEFAULT_SAFE_MCP_SCOPES)
+    if scopes is None:
+        return list(ALL_MCP_SCOPES if include_place_order else DEFAULT_SAFE_MCP_SCOPES)
+    if not isinstance(scopes, list) or len(scopes) == 0:
+        raise ValueError(f"At least one valid MCP scope is required. Allowed: {', '.join(ALL_MCP_SCOPES)}")
+    cleaned: list[str] = []
+    invalid: list[str] = []
+    for raw in scopes:
+        if not isinstance(raw, str) or not raw.strip():
+            invalid.append(str(raw))
+            continue
+        s = raw.strip()
+        if s in ALL_MCP_SCOPES:
+            cleaned.append(s)
+        else:
+            invalid.append(s)
+    if invalid:
+        raise ValueError(
+            f"Invalid MCP scope(s): {', '.join(invalid)}. Allowed scopes: {', '.join(ALL_MCP_SCOPES)}"
+        )
+    return list(dict.fromkeys(cleaned))
 
 
 def create_access_token(
@@ -273,7 +289,60 @@ def get_current_user_and_payload(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"ok": False, "code": "AUTH_REQUIRED", "message": "Missing bearer authentication token."},
         )
-    return authenticate_token(db, credentials.credentials)
+    user, payload = authenticate_token(db, credentials.credentials)
+    # Release read-only auth DB connection back to pool immediately (expire_on_commit=False preserves loaded objects)
+    db.commit()
+    # Scoped personal MCP tokens are strictly confined to /mcp and cannot bypass scopes via REST APIs
+    if payload.get("typ") == "mcp_personal":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "ok": False,
+                "code": "MCP_TOKEN_REST_FORBIDDEN",
+                "message": "Personal MCP tokens are restricted to the /mcp endpoint and cannot access REST endpoints.",
+            },
+        )
+    return user, payload
+
+
+def require_ops_access(
+    x_ops_key: str | None = Header(default=None, alias="X-Ops-Key"),
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Enforce dedicated operational authorization for /api/ops/* endpoints (never open to ordinary users)."""
+    settings = get_settings()
+    configured_key = (settings.ops_api_key or "").strip()
+    if x_ops_key and configured_key and hmac.compare_digest(x_ops_key.strip(), configured_key):
+        return {"actor": "ops_api_key"}
+
+    if credentials is not None and credentials.scheme.lower() == "bearer" and credentials.credentials:
+        _user, payload = authenticate_token(db, credentials.credentials)
+        if payload.get("role") == "ops":
+            return {"actor": f"ops_user:{payload.get('sub')}"}
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "ok": False,
+                "code": "OPS_ACCESS_DENIED",
+                "message": "Operational authorization is required to access /api/ops/metrics.",
+            },
+        )
+
+    if x_ops_key:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "ok": False,
+                "code": "OPS_ACCESS_DENIED",
+                "message": "Invalid operational API key.",
+            },
+        )
+
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail={"ok": False, "code": "AUTH_REQUIRED", "message": "Operational credentials required."},
+    )
 
 
 def get_current_user(auth: tuple[User, dict] = Depends(get_current_user_and_payload)) -> User:

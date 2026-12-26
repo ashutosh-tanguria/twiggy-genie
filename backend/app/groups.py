@@ -22,6 +22,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from backend.app.config import get_settings
@@ -663,12 +664,15 @@ def approve_group_order_service(
     host: User,
     session_id: str,
     confirmation_id: str,
+    *,
+    confirm_high_value_step: bool = False,
 ) -> dict[str, Any]:
     """Host-only atomic ConfirmLock order placement for a group dining session (with 2-step >₹2,000 ack)."""
     now = utcnow()
     settings = get_settings()
     grp = _load_group(db, session_id, lock=True)
     if grp is None or grp.host_user_id != host.id:
+        db.rollback()
         return {"ok": False, "code": "FORBIDDEN", "message": "Only the group host may place the group order."}
 
     conf_stmt = select(Confirmation).where(
@@ -679,6 +683,7 @@ def approve_group_order_service(
         conf_stmt = conf_stmt.with_for_update()
     conf = db.scalar(conf_stmt)
     if conf is None:
+        db.rollback()
         return {"ok": False, "code": "CONFIRMATION_STALE", "message": "Group preview is stale or invalid. Please generate a fresh preview."}
 
     # Idempotent replay if confirmation was already consumed into a group order (prevents duplicate checkout!)
@@ -689,12 +694,20 @@ def approve_group_order_service(
         if existing_order is not None:
             from backend.app.commerce import format_order_response
 
-            return {"ok": True, "idempotent_replay": True, "order": format_order_response(existing_order, now)}
+            resp = {"ok": True, "idempotent_replay": True, "order": format_order_response(existing_order, now)}
+            db.rollback()
+            return resp
 
     if grp.status != "OPEN" or grp.pending_confirmation_id != conf.id:
+        db.rollback()
         return {"ok": False, "code": "CONFIRMATION_STALE", "message": "Group preview is stale or session is already closed."}
-    if conf.invalidated_at is not None or conf.cart_version != grp.version:
-        return {"ok": False, "code": "CONFIRMATION_STALE", "message": "Group members or items changed after preview. Please preview again."}
+    if (
+        conf.invalidated_at is not None
+        or conf.cart_version != grp.version
+        or conf.profile_version != host.profile.version
+    ):
+        db.rollback()
+        return {"ok": False, "code": "CONFIRMATION_STALE", "message": "Group members, items, or host profile changed after preview. Please preview again."}
     if now >= _ensure_utc(conf.expires_at):
         conf.invalidated_at = now
         grp.pending_confirmation_id = None
@@ -753,17 +766,30 @@ def approve_group_order_service(
             "message": "Group total changed since preview or exceeds budget cap. Please generate a fresh preview.",
         }
 
-    if conf.requires_high_value_ack and conf.high_value_first_confirmed_at is None:
-        conf.high_value_first_confirmed_at = now
-        db.commit()
-        return {
-            "ok": False,
-            "code": "HIGH_VALUE_SECOND_CONFIRM_REQUIRED",
-            "requires_second_confirmation": True,
-            "confirmation_id": conf.id,
-            "total_amount": conf.total_amount,
-            "message": f"Group order totals ₹{conf.total_amount} (> ₹{settings.high_value_threshold_inr}). Click Confirm High-Value Order to finalize.",
-        }
+    if conf.requires_high_value_ack:
+        if conf.high_value_first_confirmed_at is None:
+            conf.high_value_first_confirmed_at = now
+            db.commit()
+            return {
+                "ok": False,
+                "code": "HIGH_VALUE_SECOND_CONFIRM_REQUIRED",
+                "requires_second_confirmation": True,
+                "confirmation_id": conf.id,
+                "total_amount": conf.total_amount,
+                "message": f"Group order totals ₹{conf.total_amount} (> ₹{settings.high_value_threshold_inr}). Click Confirm High-Value Order to finalize.",
+            }
+        if not confirm_high_value_step:
+            cid_copy = conf.id
+            total_copy = conf.total_amount
+            db.rollback()
+            return {
+                "ok": False,
+                "code": "HIGH_VALUE_SECOND_CONFIRM_REQUIRED",
+                "requires_second_confirmation": True,
+                "confirmation_id": cid_copy,
+                "total_amount": total_copy,
+                "message": f"Explicit second high-value confirmation required for group order ₹{total_copy} (> ₹{settings.high_value_threshold_inr}).",
+            }
 
     snap = conf.snapshot_json
     order_id = f"ORD-{secrets.token_hex(4).upper()}"
@@ -817,9 +843,21 @@ def approve_group_order_service(
     grp.invite_code = None
     grp.pending_confirmation_id = None
     grp.updated_at = now
-    db.commit()
 
     from backend.app.commerce import format_order_response
+
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = db.scalar(
+            select(Order)
+            .options(selectinload(Order.items))
+            .where(Order.confirmation_id == conf.id, Order.user_id == host.id)
+        )
+        if existing is not None:
+            return {"ok": True, "idempotent_replay": True, "order": format_order_response(existing, now)}
+        raise
 
     created = db.scalar(select(Order).options(selectinload(Order.items)).where(Order.id == order_id))
     assert created is not None

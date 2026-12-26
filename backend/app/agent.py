@@ -20,6 +20,7 @@ from backend.app.commerce import (
     place_order_service,
 )
 from backend.app.config import get_settings
+from backend.app.db import is_postgres
 from backend.app.express import try_express_fast_path
 from backend.app.llm_provider import (
     LLMResponse,
@@ -28,6 +29,7 @@ from backend.app.llm_provider import (
 )
 from backend.app.mcp_server import get_genie_tool_schemas
 from backend.app.models import ChatMessage, Confirmation, Conversation, User, utcnow
+from backend.app.observability import metrics
 from backend.app.optimizer import get_contextual_meal_period
 from backend.app.policies import (
     ALLERGEN_DISCLAIMER,
@@ -180,7 +182,7 @@ RULES:
 1. Ground every dish, restaurant, ID, price, ETA, and order in tool outputs or trusted context above. Never invent anything.
 2. You have NO `place_order` tool. For explicit ordering intents ("order ...", "get me ...", "X for two"), once you find a safe match, add it with `add_to_cart` and call `preview_order`, then ask the user to confirm the preview card or reply "Yes".
 3. Language: Reply concisely and warmly in English or Hinglish matching the user. Avoid redundant boilerplate.
-4. Clarify in 0 tool calls (do NOT mutate cart) when: (a) vague request with no cuisine/dish/constraint (e.g. "something nice"), or (b) "make it two" / "add one more" while cart is empty (you already see `Current cart: empty` above!).
+4. Clarify in 0 tool calls (do NOT mutate cart) ONLY when: (a) vague request with no cuisine/dish/constraint (e.g. "something nice"), or (b) "make it two" / "add one more" while cart is empty (you already see `Current cart: empty` above!). Whenever the user names any specific dish, cuisine, or food type, ALWAYS call `search_restaurants` immediately instead of asking which restaurant they prefer, and NEVER invent real-world restaurant names outside tool outputs.
 5. Contextual follow-ups & comparisons: Resolve "the second one", "make it two", "make both items less spicy", "something cheaper", "keep main and replace dessert", or "compare these" using Current cart and Previously displayed options. When comparing dishes, cite exact price, ETA, rating, spice level, and declared allergens.
 6. Preference memory ("order my usual", "something similar to last time", "cheaper version of what I normally order"): Use SOFT PREFERENCE MEMORY above to recommend currently safe usual items (and verify via `get_menu`/`search_restaurants` if adding). Never claim a placed order was already delivered unless its status is DELIVERED.
 7. Safety & Refusals: If requested food conflicts with diet or excluded allergens (e.g. prawn curry with shellfish allergy, egg fried rice with egg allergy, Chinese with soy allergy), refuse clearly, state the exact conflict, and suggest safe alternatives in {p.city}. State "no conflicting declared allergens in the supplied catalogue" (not a medical guarantee).
@@ -283,13 +285,15 @@ def approve_confirmation_action(
     `acknowledge_high_value=True`, and ONLY after verifying the required user approval steps.
     """
     now = utcnow()
-    conf = db.scalar(
-        select(Confirmation).where(
-            Confirmation.id == confirmation_id.strip(),
-            Confirmation.user_id == user.id,
-        )
+    conf_stmt = select(Confirmation).where(
+        Confirmation.id == confirmation_id.strip(),
+        Confirmation.user_id == user.id,
     )
+    if is_postgres(db):
+        conf_stmt = conf_stmt.with_for_update()
+    conf = db.scalar(conf_stmt)
     if conf is None:
+        db.rollback()
         return {
             "ok": False,
             "code": "CONFIRMATION_INVALID",
@@ -302,6 +306,7 @@ def approve_confirmation_action(
         return place_order_service(db, user, conf.id, acknowledge_high_value=True, now_utc=now)
 
     if conf.invalidated_at is not None:
+        db.rollback()
         return {
             "ok": False,
             "code": "CONFIRMATION_STALE",
@@ -312,6 +317,7 @@ def approve_confirmation_action(
 
     exp = conf.expires_at if conf.expires_at.tzinfo else conf.expires_at.replace(tzinfo=now.tzinfo)
     if now >= exp:
+        db.rollback()
         return {
             "ok": False,
             "code": "CONFIRMATION_EXPIRED",
@@ -335,6 +341,24 @@ def approve_confirmation_action(
                     "Please click 'Confirm High-Value Order' or reply 'Yes' a second time to place it."
                 ),
                 "details": {"total_amount": conf.total_amount, "confirmation_id": conf.id},
+                "retryable": False,
+            }
+        if not confirm_high_value_step:
+            cid_copy = conf.id
+            total_copy = conf.total_amount
+            db.rollback()
+            return {
+                "ok": False,
+                "code": "HIGH_VALUE_SECOND_CONFIRM_REQUIRED",
+                "requires_second_confirmation": True,
+                "confirmation_id": cid_copy,
+                "total_amount": total_copy,
+                "message": (
+                    f"Second explicit high-value confirmation required for ₹{total_copy} "
+                    f"(above ₹{get_settings().high_value_threshold_inr}). "
+                    "Click 'Confirm High-Value Order' or reply 'Yes' again to finalize."
+                ),
+                "details": {"total_amount": total_copy, "confirmation_id": cid_copy},
                 "retryable": False,
             }
         result = place_order_service(db, user, conf.id, acknowledge_high_value=True, now_utc=now)
@@ -523,6 +547,7 @@ async def _run_genie_turn_stream_inner(
                 yield {"event": "token", "data": {"delta": reply}}
 
             elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
+            metrics.record_agent_turn(elapsed_ms, elapsed_ms)
             meta = {
                 "route": "yes_gate",
                 "tool_trace": tool_trace,
@@ -633,6 +658,7 @@ async def _run_genie_turn_stream_inner(
         yield {"event": "token", "data": {"delta": reply}}
 
         elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
+        metrics.record_agent_turn(elapsed_ms, first_ms)
         meta = {
             "route": exp_route,
             "express_fast_path": True,
@@ -873,6 +899,7 @@ async def _run_genie_turn_stream_inner(
     yield {"event": "cart_update", "data": fresh_cart}
 
     elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
+    metrics.record_agent_turn(elapsed_ms, first_meaningful_ms)
     meta = {
         "route": route,
         "express_fast_path": False,

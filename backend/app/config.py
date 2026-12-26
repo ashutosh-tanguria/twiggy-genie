@@ -220,10 +220,11 @@ class Settings(BaseSettings):
     confirmation_ttl_seconds: int = 300
     max_item_quantity: int = 50
 
-    # Public-service abuse protection
+    # Public-service abuse protection & operational access
     eval_token_rate_limit_per_minute: int = 120
     chat_rate_limit_per_minute: int = 60
     auth_rate_limit_per_minute: int = 60
+    ops_api_key: str = ""
 
     @property
     def effective_max_tool_iterations(self) -> int:

@@ -66,24 +66,26 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         engine = get_engine()
-        log_structured_event("service_startup", version="3.0.0")
+        log_structured_event("service_startup", version="3.0.1")
         async with app_mcp_server.session_manager.run():
             yield
         # Graceful shutdown: cleanly dispose DB connection pool
         engine.dispose()
-        log_structured_event("service_shutdown", version="3.0.0")
+        log_structured_event("service_shutdown", version="3.0.1")
 
     app = FastAPI(
-        title="Twiggy Genie V3.0 API & MCP Server",
-        version="3.0.0",
+        title="Twiggy Genie V3.0.1 API & MCP Server",
+        version="3.0.1",
         lifespan=lifespan,
     )
 
     allowed_origins = [o.strip() for o in settings.web_origin.split(",") if o.strip()]
-    if "http://localhost:3000" not in allowed_origins:
-        allowed_origins.append("http://localhost:3000")
-    if "http://127.0.0.1:3000" not in allowed_origins:
-        allowed_origins.append("http://127.0.0.1:3000")
+    has_https_origin = any(o.startswith("https://") for o in allowed_origins)
+    if not has_https_origin:
+        if "http://localhost:3000" not in allowed_origins:
+            allowed_origins.append("http://localhost:3000")
+        if "http://127.0.0.1:3000" not in allowed_origins:
+            allowed_origins.append("http://127.0.0.1:3000")
 
     app.add_middleware(SecurityHeadersAndTelemetryMiddleware)
     app.add_middleware(

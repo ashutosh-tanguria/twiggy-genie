@@ -22,8 +22,9 @@ from typing import Any, Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from backend.app.llm_provider import LLMProviderError, LLMResponse
+from backend.app.llm_provider import LLMProviderError, LLMResponse, sanitize_error_text
 from backend.app.mcp_server import GENIE_ALLOWED_TOOL_NAMES, invoke_mcp_tool_for_user
+from backend.app.observability import metrics
 
 READ_ONLY_TOOLS: frozenset[str] = frozenset(
     {"search_restaurants", "get_menu", "view_cart", "track_order"}
@@ -352,29 +353,32 @@ def build_agent_loop_graph(
         try:
             llm_resp = await llm_caller(system_prompt, state["llm_messages"], tool_schemas)
         except LLMProviderError as exc:
+            metrics.inc("provider_failures_total")
             emit_event(
                 {
                     "event": "error",
                     "data": {
                         "code": exc.code,
-                        "message": exc.message,
+                        "message": sanitize_error_text(exc.message),
                         "retryable": exc.retryable,
                     },
                 }
             )
             return {
                 "final_text": (
-                    f"I ran into an issue reaching the AI model ({exc.code}: {exc.message}). "
+                    f"I ran into an issue reaching the AI model ({exc.code}: {sanitize_error_text(exc.message)}). "
                     "Your cart and safety settings are unchanged — please try again in a moment."
                 ),
                 "pending_tool_calls": [],
                 "error_occurred": True,
             }
         except Exception as exc:
+            metrics.inc("provider_failures_total")
+            safe_msg = sanitize_error_text(f"{type(exc).__name__}: {exc}")
             emit_event(
                 {
                     "event": "error",
-                    "data": {"code": "LLM_ERROR", "message": f"{type(exc).__name__}: {exc}"},
+                    "data": {"code": "LLM_ERROR", "message": safe_msg},
                 }
             )
             return {
@@ -508,6 +512,8 @@ def build_agent_loop_graph(
         updated_messages = list(state["llm_messages"])
         for idx, tc in enumerate(tcs):
             res, dur_ms = results_by_idx[idx]
+            if not res.get("ok") and res.get("code") == "TOOL_EXECUTION_ERROR":
+                metrics.inc("tool_failures_total")
             summary, tool_blocks = summarize_tool_fn(tc["name"], res)
             trace_item = {
                 "tool": tc["name"],
