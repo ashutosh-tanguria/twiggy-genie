@@ -56,8 +56,24 @@ export default function TwiggyGenieApp() {
   const [showMcpModal, setShowMcpModal] = useState(false);
   const [showGroupModal, setShowGroupModal] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
+  const [rescueNotice, setRescueNotice] = useState<string | null>(null);
 
-  // Register safe shell-only PWA service worker + offline/reconnect state reconciliation
+  // Escape key closes open modals cleanly (WCAG 2.2 AA keyboard navigation)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowSafetyModal(false);
+        setShowMcpModal(false);
+        setShowGroupModal(false);
+        setMobileNavOpen(false);
+        setMobileCartOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  // Register safe shell-only PWA service worker + Genie Rescue reconnect reconciliation
   useEffect(() => {
     if (typeof window === "undefined") return;
     setIsOffline(!window.navigator.onLine);
@@ -68,10 +84,17 @@ export default function TwiggyGenieApp() {
     const onOnline = () => {
       setIsOffline(false);
       if (getStoredToken()) {
-        Promise.all([api.getCart(), api.listOrders()])
-          .then(([c, o]) => {
+        Promise.all([
+          api.getCart(),
+          api.listOrders(),
+          api.reconcileState(null, "network_reconnect").catch(() => null),
+        ])
+          .then(([c, o, rec]) => {
             setCart(c);
             setOrders(o.orders || []);
+            if (rec && rec.requires_fresh_authorization) {
+              setRescueNotice(rec.summary);
+            }
           })
           .catch(() => {});
       }
@@ -494,6 +517,23 @@ export default function TwiggyGenieApp() {
 
         {/* Main Center Workspace */}
         <main className="flex-1 min-w-0 h-full overflow-hidden flex flex-col">
+          {rescueNotice && (
+            <div
+              role="status"
+              className="mx-3 mt-2 rounded-xl bg-amber-50 border border-amber-300 px-3.5 py-2 text-xs text-amber-950 flex items-center justify-between gap-2"
+            >
+              <span>
+                <strong>Genie Rescue:</strong> {rescueNotice}
+              </span>
+              <button
+                type="button"
+                onClick={() => setRescueNotice(null)}
+                className="text-amber-800 hover:underline font-semibold shrink-0"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           {tab === "chat" && (
             <ChatWorkspace
               profile={profile}

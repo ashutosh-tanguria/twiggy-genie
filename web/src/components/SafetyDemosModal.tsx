@@ -259,6 +259,9 @@ export function SafetyDemosPanel({ onClose }: { onClose?: () => void }) {
 export function SafetyDemosModal({ onClose }: { onClose: () => void }) {
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Genie Shield Safety Verification"
       className="fixed inset-0 z-50 bg-charcoal/45 backdrop-blur-[1px] flex items-center justify-center p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -366,6 +369,9 @@ export function ConnectMcpModal({ onClose }: { onClose: () => void }) {
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Genie Connect Remote MCP"
       className="fixed inset-0 z-50 bg-charcoal/45 backdrop-blur-[1px] flex items-center justify-center p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();

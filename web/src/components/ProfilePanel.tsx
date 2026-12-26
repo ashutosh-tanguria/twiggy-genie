@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { DietType, NearbyRestaurant, Profile, UserPreferences } from "@/lib/types";
+import { FoodPassportSection } from "./FoodPassportSection";
 
 const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"];
 const DIETS: DietType[] = ["veg", "jain", "eggetarian", "nonveg"];
@@ -545,6 +546,9 @@ export function ProfilePanel({
           </div>
         )}
       </div>
+
+      {/* V3.0 Genie Food Passport & Autopilot Saved Plans */}
+      <FoodPassportSection onProfileMutated={() => api.getProfile().then(onUpdated).catch(() => {})} />
     </div>
   );
 }

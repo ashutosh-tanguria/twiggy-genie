@@ -97,14 +97,22 @@ export function DishRecommendationCard({
           <span className="text-[10px] text-stoneMuted font-mono">{dish.dish_id}</span>
         </div>
 
-        <div className="mt-2 text-[11px]">
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
           {dish.allergens.length > 0 ? (
             <span className="text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md inline-block">
               Declared allergens: {dish.allergens.join(", ")}
             </span>
           ) : (
             <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md inline-block">
-              No declared allergens listed
+              No conflicting allergens declared
+            </span>
+          )}
+          {dish.trust_label && (
+            <span
+              title={dish.trust_message || "Catalogue-declared metadata only."}
+              className="text-[10px] px-1.5 py-0.5 rounded bg-ivory border border-borderWarm text-stoneMuted"
+            >
+              {dish.trust_label}
             </span>
           )}
         </div>
@@ -419,11 +427,16 @@ export function MealPlanCard({
         <div>
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-accent-soft text-accent text-[10px] font-bold uppercase tracking-wide">
-              <UtensilsCrossed className="w-3 h-3" /> {plan.mode_label}
+              <UtensilsCrossed className="w-3 h-3" /> {plan.pareto_label || plan.mode_label}
             </span>
             <span className="px-2 py-0.5 rounded-full bg-sand text-charcoal text-[10px] font-semibold">
               {plan.diners_count} diner{plan.diners_count === 1 ? "" : "s"}
             </span>
+            {plan.trust?.provenance_label && (
+              <span className="px-2 py-0.5 rounded-full bg-ivory border border-borderWarm text-stoneMuted text-[10px]">
+                {plan.trust.provenance_label}
+              </span>
+            )}
           </div>
           <h4 className="font-display font-bold text-sm text-charcoal mt-1">
             {plan.restaurant.name}
@@ -441,6 +454,12 @@ export function MealPlanCard({
       </div>
 
       <p className="text-xs text-charcoal/90 leading-snug">{plan.reason}</p>
+      {plan.tradeoff_summary && (
+        <div className="rounded-lg bg-ivory border border-borderWarm px-3 py-1.5 text-[11px] text-charcoal">
+          <span className="font-semibold text-accent">Trade-off: </span>
+          {plan.tradeoff_summary}
+        </div>
+      )}
 
       <div className="space-y-1.5">
         {plan.items.map((it) => {
@@ -551,11 +570,29 @@ export function WhatIfCard({
               Genie What-If Alternatives
             </h4>
             <p className="text-[11px] text-stoneMuted">
-              Smallest relaxable adjustments — your diet &amp; allergy rules remain strictly enforced.
+              {whatIf.blocking_summary ||
+                "Smallest relaxable adjustments — your diet & allergy rules remain strictly enforced."}
             </p>
           </div>
         </div>
       </div>
+
+      {whatIf.technical_details && (
+        <details className="text-[11px] text-stoneMuted bg-surface/80 border border-amber-200 rounded-xl px-3 py-1.5">
+          <summary className="cursor-pointer font-medium text-charcoal">
+            Why no exact match? (Technical details)
+          </summary>
+          <div className="mt-1.5 space-y-1">
+            <div>
+              Immutable safety rules:{" "}
+              {(whatIf.technical_details.non_relaxable_dimensions || []).join(", ")}
+            </div>
+            <div>
+              Evaluated {whatIf.technical_details.evaluated_restaurants ?? 0} city restaurants.
+            </div>
+          </div>
+        </details>
+      )}
 
       <div className="space-y-2">
         {whatIf.options.slice(0, 3).map((opt) => (

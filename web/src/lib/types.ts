@@ -40,6 +40,10 @@ export interface DishCard {
   rating: number;
   restaurant_rating: number;
   is_near_miss?: boolean;
+  trust_provenance?: string;
+  trust_label?: string;
+  trust_message?: string;
+  trust_warning?: string | null;
 }
 
 export interface CartItemView {
@@ -209,6 +213,18 @@ export interface MealPlan {
   constraints_satisfied: string[];
   requires_high_value_ack: boolean;
   allergen_note: string;
+  pareto_optimal?: boolean;
+  pareto_role?: string;
+  pareto_label?: string;
+  tradeoff_summary?: string;
+  tradeoffs?: string[];
+  trust?: {
+    provenance: string;
+    provenance_label: string;
+    safe_to_order: boolean;
+    message: string;
+    warnings?: string[];
+  };
 }
 
 export interface WhatIfAction {
@@ -238,9 +254,90 @@ export interface WhatIfOption {
 export interface WhatIfPayload {
   ok: boolean;
   city?: string;
+  blocking_summary?: string;
+  safe_alternatives_exist?: boolean;
+  technical_details?: {
+    blocking_counts?: Record<string, number>;
+    evaluated_restaurants?: number;
+    relaxable_dimensions?: string[];
+    non_relaxable_dimensions?: string[];
+  };
   options: WhatIfOption[];
   immutable_safety_rules?: string[];
   allergen_note?: string;
+}
+
+export interface FoodPassportView {
+  ok: boolean;
+  schema_version: string;
+  passport_version: number;
+  profile_version: number;
+  layers: {
+    hard_safety_restrictions: {
+      label: string;
+      permanent_diet: string;
+      declared_allergens: string[];
+      tracked_catalogue_allergens: string[];
+    };
+    explicit_session_constraints: {
+      label: string;
+      diet_override?: string | null;
+      extra_allergens: string[];
+      max_budget?: number | null;
+      max_eta_minutes?: number | null;
+    };
+    learned_soft_preferences: {
+      label: string;
+      personalization_consent: boolean;
+      preferred_cuisines: string[];
+      preferred_spice_level: number | null;
+      typical_budget_inr: number;
+      default_delivery_notes: string;
+    };
+    contextual_recommendations: {
+      label: string;
+      period: string;
+      greeting: string;
+      suggested_prompt: string;
+    };
+  };
+  conflicts: Array<{ code: string; severity: string; message: string }>;
+  snapshots: Array<{
+    version: number;
+    source: string;
+    created_at: string;
+    diet?: string;
+    allergens: string[];
+  }>;
+  safety_protections_preserved?: string[];
+}
+
+export interface SavedAutopilotPlan {
+  id: string;
+  title: string;
+  schedule_type: string;
+  schedule_days: string[];
+  meal_slot: string;
+  prompt_text: string;
+  budget_cap: number;
+  cuisine: string | null;
+  diners_count: number;
+  reminder_opt_in: boolean;
+  is_active: boolean;
+  auto_order_enabled: boolean;
+  last_suggested_at: string | null;
+}
+
+export interface RescueReconcileResult {
+  ok: boolean;
+  recovery_id: string;
+  state: string;
+  transitions: string[];
+  summary: string;
+  requires_fresh_authorization: boolean;
+  confirmation_status: string;
+  issues: Array<{ code: string; severity: string; message: string }>;
+  safe_replacements: MealPlan[];
 }
 
 export interface NearbyRestaurant {

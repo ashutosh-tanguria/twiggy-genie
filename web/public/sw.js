@@ -1,6 +1,6 @@
-// Safe minimal PWA shell service worker for Twiggy Genie V2.0
+// Safe minimal PWA shell service worker for Twiggy Genie V3.0
 // SECURITY INVARIANT: NEVER caches /api/*, /mcp, auth tokens, carts, profiles, or confirmations!
-const SHELL_CACHE = "twiggy-genie-shell-v2";
+const SHELL_CACHE = "twiggy-genie-shell-v3";
 const STATIC_ASSETS = ["/manifest.webmanifest", "/icon-192.svg"];
 
 self.addEventListener("install", (event) => {

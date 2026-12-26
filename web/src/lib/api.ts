@@ -1,13 +1,16 @@
 import type {
   AuthResponse,
   CartView,
+  FoodPassportView,
   GroupSessionView,
   MealPlan,
   NearbyRestaurant,
   OrderPreviewPayload,
   OrderView,
   Profile,
+  RescueReconcileResult,
   SafetyDemoResult,
+  SavedAutopilotPlan,
   UserPreferences,
   WhatIfPayload,
 } from "./types";
@@ -271,6 +274,92 @@ export const api = {
       mcp_app_resources: string[];
       authenticated_cart_probe: { ok: boolean; item_count: number; city?: string };
     }>("/api/mcp/test-connection", { method: "POST" }),
+
+  getFoodPassport: () => apiFetch<FoodPassportView>("/api/food-passport"),
+
+  updateFoodPassport: (payload: {
+    preferred_cuisines?: string[];
+    preferred_spice_level?: number | null;
+    delivery_notes?: string;
+    personalization_consent?: boolean;
+  }) =>
+    apiFetch<FoodPassportView>("/api/food-passport", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  exportFoodPassport: () => apiFetch<Record<string, unknown>>("/api/food-passport/export"),
+
+  importFoodPassport: (passport: Record<string, unknown>) =>
+    apiFetch<FoodPassportView & { imported?: boolean; code?: string; message?: string }>(
+      "/api/food-passport/import",
+      {
+        method: "POST",
+        body: JSON.stringify({ passport }),
+      }
+    ),
+
+  listAutopilotPlans: () =>
+    apiFetch<{
+      ok: boolean;
+      plans: SavedAutopilotPlan[];
+      background_notifications_available: boolean;
+      scheduler_notice: string;
+      safety_notice: string;
+    }>("/api/autopilot/plans"),
+
+  createAutopilotPlan: (payload: { prompt_text: string; reminder_opt_in?: boolean }) =>
+    apiFetch<{
+      ok: boolean;
+      plan: SavedAutopilotPlan;
+      scheduler_notice: string;
+      safety_notice: string;
+    }>("/api/autopilot/plans", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  suggestAutopilotPlan: (planId: string) =>
+    apiFetch<{
+      ok: boolean;
+      saved_plan: SavedAutopilotPlan;
+      recommendations: { ok: boolean; plans: MealPlan[]; what_if?: WhatIfPayload | null };
+      auto_ordered: boolean;
+      safety_notice: string;
+    }>(`/api/autopilot/plans/${encodeURIComponent(planId)}/suggest`, { method: "POST" }),
+
+  deleteAutopilotPlan: (planId: string) =>
+    apiFetch<{ ok: boolean }>(`/api/autopilot/plans/${encodeURIComponent(planId)}`, {
+      method: "DELETE",
+    }),
+
+  reconcileState: (conversationId?: string | null, trigger = "client_reconnect") =>
+    apiFetch<RescueReconcileResult>("/api/rescue/reconcile", {
+      method: "POST",
+      body: JSON.stringify({ conversation_id: conversationId ?? null, trigger }),
+    }),
+
+  listMcpTokens: () =>
+    apiFetch<{
+      ok: boolean;
+      available_scopes: string[];
+      default_safe_scopes: string[];
+      tokens: Array<{
+        jti: string;
+        label: string;
+        token_masked: string;
+        scopes: string[];
+        status: string;
+        expires_at: string;
+        last_used_at: string | null;
+      }>;
+    }>("/api/mcp/tokens"),
+
+  revokeMcpTokenByJti: (jti: string) =>
+    apiFetch<{ ok: boolean; message: string }>("/api/mcp/tokens/revoke", {
+      method: "POST",
+      body: JSON.stringify({ jti }),
+    }),
 
   createGroup: (payload: { title: string; budget_cap: number; restaurant_id?: string | null }) =>
     apiFetch<GroupSessionView>("/api/groups", { method: "POST", body: JSON.stringify(payload) }),
