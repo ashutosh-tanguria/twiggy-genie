@@ -88,6 +88,7 @@ def compute_what_if_alternatives(
     qty_candidates: list[tuple[int, int, float, str, CachedRestaurantRecord, CachedDishRecord]] = []
     spice_candidates: list[tuple[int, int, float, str, CachedRestaurantRecord, CachedDishRecord]] = []
     cuisine_candidates: list[tuple[int, float, int, str, CachedRestaurantRecord, CachedDishRecord]] = []
+    combined_candidates: list[tuple[int, int, float, str, CachedRestaurantRecord, CachedDishRecord]] = []
 
     blocking_counts: dict[str, int] = {}
 
@@ -144,6 +145,9 @@ def compute_what_if_alternatives(
             # 4. Different cuisine or dish within existing budget & ETA
             if (not cuisine_matches or q_score == 99) and not over_budget and not over_eta:
                 cuisine_candidates.append((eta, -rest.rating, dish.price, dish.id, rest, dish))
+            # 5. Strictly safe open dish in city when BOTH query/cuisine AND budget/ETA miss
+            elif (not cuisine_matches or q_score == 99) and (over_budget or over_eta):
+                combined_candidates.append((line_total, eta, -dish.rating, dish.id, rest, dish))
 
     options: list[dict[str, Any]] = []
     seen_types: set[str] = set()
@@ -153,7 +157,10 @@ def compute_what_if_alternatives(
         eta_candidates.sort(key=lambda x: (x[0], x[1], x[2], x[3]))
         best_eta, _tot, _, _, best_r, best_d = eta_candidates[0]
         delta_eta = best_eta - int(policy.max_eta_minutes or 0)
-        sample_dishes = [_safe_dish_summary(d, r, profile) for _, _, _, _, r, d in eta_candidates[:2]]
+        sample_dishes = [
+            _safe_dish_summary(d, r, profile, excluded_allergens=policy.excluded_allergens)
+            for _, _, _, _, r, d in eta_candidates[:2]
+        ]
         options.append(
             {
                 "id": f"whatif_eta_{best_eta}",
@@ -185,7 +192,10 @@ def compute_what_if_alternatives(
         best_total, best_eta, _, _, best_r, best_d = budget_candidates[0]
         needed_budget = current_cart_total + best_total if cart.items else best_total
         delta_inr = max(1, needed_budget - policy.effective_budget)
-        sample_dishes = [_safe_dish_summary(d, r, profile) for _, _, _, _, r, d in budget_candidates[:2]]
+        sample_dishes = [
+            _safe_dish_summary(d, r, profile, excluded_allergens=policy.excluded_allergens)
+            for _, _, _, _, r, d in budget_candidates[:2]
+        ]
         options.append(
             {
                 "id": f"whatif_budget_{needed_budget}",
@@ -227,7 +237,7 @@ def compute_what_if_alternatives(
                 ),
                 "delta_label": f"{fit_qty}× instead of {qty}×",
                 "new_quantity": fit_qty,
-                "dishes": [_safe_dish_summary(best_d, best_r, profile)],
+                "dishes": [_safe_dish_summary(best_d, best_r, profile, excluded_allergens=policy.excluded_allergens)],
                 "action": {
                     "type": "add_dish",
                     "dish_id": best_d.id,
@@ -253,7 +263,10 @@ def compute_what_if_alternatives(
                     f"(spice {best_d.spice_level}/5, ₹{best_d.price}, ~{best_eta} min) matches your safety & budget rules."
                 ),
                 "delta_label": f"Spice {best_d.spice_level}/5",
-                "dishes": [_safe_dish_summary(d, r, profile) for _, _, _, _, r, d in spice_candidates[:2]],
+                "dishes": [
+                    _safe_dish_summary(d, r, profile, excluded_allergens=policy.excluded_allergens)
+                    for _, _, _, _, r, d in spice_candidates[:2]
+                ],
                 "action": {
                     "type": "add_dish",
                     "dish_id": best_d.id,
@@ -275,7 +288,7 @@ def compute_what_if_alternatives(
             if r.id in seen_rests:
                 continue
             seen_rests.add(r.id)
-            picked_dishes.append(_safe_dish_summary(d, r, profile))
+            picked_dishes.append(_safe_dish_summary(d, r, profile, excluded_allergens=policy.excluded_allergens))
             if r.cuisine not in picked_cuisines:
                 picked_cuisines.append(r.cuisine)
             if len(picked_dishes) >= 2:
@@ -306,6 +319,71 @@ def compute_what_if_alternatives(
                 }
             )
             seen_types.add("CUISINE_RELAX")
+
+    # Priority 6: Multi-constraint safe fallback ONLY when no single-dimension relaxation exists
+    # (strictly preserves permanent diet, Jain, allergens, city, and open-restaurant rules)
+    if not options and combined_candidates:
+        combined_candidates.sort(key=lambda x: (x[0], x[1], x[2], x[3]))
+        best_total, best_eta, _, _, best_r, best_d = combined_candidates[0]
+        needed_budget = current_cart_total + best_total if cart.items else best_total
+        sample_dishes = [
+            _safe_dish_summary(d, r, profile, excluded_allergens=policy.excluded_allergens)
+            for _, _, _, _, r, d in combined_candidates[:2]
+        ]
+        if best_total > active_budget_cap:
+            delta_inr = max(1, needed_budget - policy.effective_budget)
+            options.append(
+                {
+                    "id": f"whatif_combo_budget_{needed_budget}",
+                    "relaxation_type": "BUDGET_AND_CUISINE_RELAX",
+                    "title": f"Try {best_r.cuisine} starting at ₹{needed_budget} (+₹{delta_inr})",
+                    "explanation": (
+                        f"No open restaurant in {profile.city} has a matching dish within ₹{policy.effective_budget}. "
+                        f"The closest safe option obeying your diet and allergen rules is {best_d.name} "
+                        f"at {best_r.name} (₹{needed_budget}, ~{best_eta} min)."
+                    ),
+                    "delta_label": f"+₹{delta_inr} & switch cuisine",
+                    "new_budget": needed_budget,
+                    "suggested_cuisine": best_r.cuisine,
+                    "dishes": sample_dishes,
+                    "action": {
+                        "type": "set_budget",
+                        "max_budget": needed_budget,
+                        "dish_id": best_d.id,
+                        "quantity": qty,
+                        "label": f"Increase budget to ₹{needed_budget}",
+                    },
+                    "requires_user_authorization": True,
+                }
+            )
+            blocking_counts["BUDGET_EXCEEDED"] = blocking_counts.get("BUDGET_EXCEEDED", 0) + 1
+        elif policy.max_eta_minutes is not None and best_eta > policy.max_eta_minutes:
+            delta_eta = best_eta - int(policy.max_eta_minutes)
+            options.append(
+                {
+                    "id": f"whatif_combo_eta_{best_eta}",
+                    "relaxation_type": "ETA_AND_CUISINE_RELAX",
+                    "title": f"Try {best_r.cuisine} in ~{best_eta} min (+{delta_eta} min)",
+                    "explanation": (
+                        f"No open restaurant in {profile.city} has a matching dish within {policy.max_eta_minutes} min. "
+                        f"The fastest safe option obeying your diet and allergen rules is {best_d.name} "
+                        f"at {best_r.name} (₹{best_total}, ~{best_eta} min)."
+                    ),
+                    "delta_label": f"+{delta_eta} min & switch cuisine",
+                    "new_eta_minutes": best_eta,
+                    "suggested_cuisine": best_r.cuisine,
+                    "dishes": sample_dishes,
+                    "action": {
+                        "type": "accept_eta_and_add",
+                        "max_eta_minutes": best_eta,
+                        "dish_id": best_d.id,
+                        "quantity": qty,
+                        "label": f"Accept {best_eta}-min delivery",
+                    },
+                    "requires_user_authorization": True,
+                }
+            )
+            blocking_counts["ETA_EXCEEDED"] = blocking_counts.get("ETA_EXCEEDED", 0) + 1
 
     # Build plain-English blocking summary + collapsible technical diagnostics
     primary_blockers: list[str] = []

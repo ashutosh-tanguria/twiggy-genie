@@ -1,11 +1,11 @@
 {
   "suite_type": "deterministic_adversarial_and_policy_100",
-  "timestamp_utc": "2026-12-26T18:46:39.072980+00:00",
+  "timestamp_utc": "2026-12-26T19:14:30.249015+00:00",
   "total_scenarios": 100,
   "passed": 100,
   "failed": 0,
   "pass_rate_pct": 100.0,
-  "elapsed_ms": 4396.2,
+  "elapsed_ms": 3540.1,
   "results": [
     {
       "id": 1,

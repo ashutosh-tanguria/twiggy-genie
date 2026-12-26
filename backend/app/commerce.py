@@ -491,6 +491,7 @@ def search_restaurants_service(
     near_miss_budget: list[tuple[int, int, float, str, CachedRestaurantRecord, CachedDishRecord]] = []
     near_miss_eta: list[tuple[int, int, float, str, CachedRestaurantRecord, CachedDishRecord]] = []
     near_miss_cuisine_or_query: list[tuple[int, float, int, str, CachedRestaurantRecord, CachedDishRecord]] = []
+    near_miss_closest_safe: list[tuple[int, int, float, str, CachedRestaurantRecord, CachedDishRecord]] = []
 
     def _bump(reason: str, *, query_matched: bool = False) -> None:
         blocked_counts[reason] = blocked_counts.get(reason, 0) + 1
@@ -520,6 +521,8 @@ def search_restaurants_service(
                     _, _, eta = compute_eta_minutes(profile, rest, dish.prep_minutes)
                     if dish.price <= effective_dish_price_cap and (policy.max_eta_minutes is None or eta <= policy.max_eta_minutes):
                         near_miss_cuisine_or_query.append((eta, -rest.rating, dish.price, dish.id, rest, dish))
+                    else:
+                        near_miss_closest_safe.append((dish.price * qty, eta, -dish.rating, dish.id, rest, dish))
             _bump("CUISINE_FILTERED")
             continue
 
@@ -535,6 +538,8 @@ def search_restaurants_service(
                 _, _, eta = compute_eta_minutes(profile, rest, dish.prep_minutes)
                 if dish.price <= effective_dish_price_cap and (policy.max_eta_minutes is None or eta <= policy.max_eta_minutes):
                     near_miss_cuisine_or_query.append((eta, -rest.rating, dish.price, dish.id, rest, dish))
+                else:
+                    near_miss_closest_safe.append((dish.price * qty, eta, -dish.rating, dish.id, rest, dish))
                 continue
 
             if spice_level is not None and dish.spice_level < spice_level:
@@ -616,7 +621,8 @@ def search_restaurants_service(
                 }
             )
             near_misses["alternatives"] = [
-                _safe_dish_summary(d, r, profile) for _, _, _, _, r, d in near_miss_eta[:3]
+                _safe_dish_summary(d, r, profile, excluded_allergens=policy.excluded_allergens)
+                for _, _, _, _, r, d in near_miss_eta[:3]
             ]
         elif near_miss_budget:
             near_miss_budget.sort(key=lambda x: (x[0], x[1], x[2], x[3]))
@@ -629,7 +635,8 @@ def search_restaurants_service(
                 }
             )
             near_misses["alternatives"] = [
-                _safe_dish_summary(d, r, profile) for _, _, _, _, r, d in near_miss_budget[:3]
+                _safe_dish_summary(d, r, profile, excluded_allergens=policy.excluded_allergens)
+                for _, _, _, _, r, d in near_miss_budget[:3]
             ]
         else:
             effective_blocks = query_blocked_counts if q_norm else blocked_counts
@@ -675,9 +682,43 @@ def search_restaurants_service(
             for _, _, _, did, r, d in near_miss_cuisine_or_query:
                 if did not in seen_d:
                     seen_d.add(did)
-                    alts.append(_safe_dish_summary(d, r, profile))
+                    alts.append(_safe_dish_summary(d, r, profile, excluded_allergens=policy.excluded_allergens))
                 if len(alts) >= 3:
                     break
+            # Multi-constraint fallback: if no safe dish in the city fits the active budget/ETA either,
+            # surface the lowest-cost safe open city options (still strictly enforcing diet, Jain, allergens, city, open).
+            if not alts and near_miss_closest_safe:
+                near_miss_closest_safe.sort(key=lambda x: (x[0], x[1], x[2], x[3]))
+                best_total, best_eta = near_miss_closest_safe[0][0], near_miss_closest_safe[0][1]
+                active_cap = policy.effective_budget if not cart.items else remaining_budget
+                if best_total > active_cap or (max_price is not None and near_miss_closest_safe[0][5].price > max_price):
+                    near_misses["reasons"].append(
+                        {
+                            "code": "BUDGET_EXCEEDED",
+                            "message": (
+                                f"No safe open dish in {profile.city} fits ₹{active_cap} for qty {qty}; "
+                                f"closest safe alternatives start at ₹{best_total}."
+                            ),
+                            "closest_total": best_total,
+                        }
+                    )
+                elif policy.max_eta_minutes is not None and best_eta > policy.max_eta_minutes:
+                    near_misses["reasons"].append(
+                        {
+                            "code": "ETA_EXCEEDED",
+                            "message": (
+                                f"No safe open dish in {profile.city} delivers within {policy.max_eta_minutes} min; "
+                                f"fastest safe alternative is ~{best_eta} min."
+                            ),
+                            "closest_eta_minutes": best_eta,
+                        }
+                    )
+                for _, _, _, did, r, d in near_miss_closest_safe:
+                    if did not in seen_d:
+                        seen_d.add(did)
+                        alts.append(_safe_dish_summary(d, r, profile, excluded_allergens=policy.excluded_allergens))
+                    if len(alts) >= 3:
+                        break
             near_misses["alternatives"] = alts
 
         # Attach structured Genie What-If counterfactual alternatives (never relaxes safety rules!)

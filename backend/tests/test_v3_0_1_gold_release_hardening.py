@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.agent import approve_confirmation_action
 from backend.app.auth import authenticate_token, create_evaluator_token
-from backend.app.commerce import add_to_cart_service, preview_order_service
+from backend.app.commerce import add_to_cart_service, preview_order_service, search_restaurants_service
 from backend.app.config import PROJECT_ROOT, get_settings
 from backend.app.food_passport import (
     PASSPORT_SCHEMA_VERSION,
@@ -277,3 +277,40 @@ def test_d08_and_pareto_independent_reference_verification(client: TestClient, d
     snap = metrics.snapshot()
     assert snap["counters"]["agent_turns_total"] >= 1
     assert snap["agent_latency"]["count"] >= 1
+
+
+def test_d14_multi_constraint_near_miss_and_what_if_preserves_hard_safety(db_session: Session):
+    """When BOTH dish/cuisine AND budget miss simultaneously, return safe lowest-cost near-miss & What-If options without relaxing safety."""
+    tok = create_evaluator_token(
+        db_session, EvalTokenRequest(diet="veg", allergens=["tree_nut"], city="Hyderabad", budget=150)
+    )
+    user, _ = authenticate_token(db_session, tok)
+
+    res = search_restaurants_service(db_session, user, query="dessert", max_price=150)
+    assert res["ok"] is True
+    assert res["count"] == 0 and res["restaurants"] == []
+
+    nm = res["near_miss"]
+    reason_codes = {r["code"] for r in nm["reasons"]}
+    assert "NOT_FOUND" in reason_codes
+    assert "BUDGET_EXCEEDED" in reason_codes
+
+    alts = nm["alternatives"]
+    assert len(alts) >= 1
+    for alt in alts:
+        assert alt["veg_type"] == "veg"
+        assert "tree_nut" not in (alt.get("allergens") or [])
+        assert alt["price"] > 150
+
+    wi_opts = nm["what_if_options"]
+    assert len(wi_opts) >= 1
+    assert wi_opts[0]["relaxation_type"] == "BUDGET_AND_CUISINE_RELAX"
+    assert wi_opts[0]["requires_user_authorization"] is True
+    for d in wi_opts[0]["dishes"]:
+        assert d["veg_type"] == "veg"
+        assert "tree_nut" not in (d.get("allergens") or [])
+
+    # Hard budget enforcement MUST still reject adding an over-budget near-miss dish
+    blocked_add = add_to_cart_service(db_session, user, alts[0]["dish_id"], 1)
+    assert blocked_add["ok"] is False
+    assert blocked_add["code"] == "BUDGET_EXCEEDED"

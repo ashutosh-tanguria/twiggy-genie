@@ -35,8 +35,8 @@
   - Three independent layers: (1) `place_order` and `acknowledge_high_value` are absent from `GENIE_ALLOWED_TOOL_NAMES` / model tool schemas; (2) `invoke_mcp_tool_for_user(..., allow_place_order=False)` rejects any forged call with `FORBIDDEN_MODEL_TOOL`; (3) `place_order_service` enforces cryptographic single-use `confirmation_id`, snapshot hash match, expiry, ownership, live policy re-checks, and explicit two-step `confirm_high_value_step` above ₹2,000.
 - **Q: How do chat-expressed restrictions apply if a user switches to an external MCP client?**
   - `extract_user_constraints` + `apply_chat_restrictions` persist newly declared allergens durably onto `profiles.allergens` and session diet/budget/ETA caps onto `carts.restrictions` in PostgreSQL, incrementing versions and invalidating stale previews. Both REST/Genie and `/mcp` call `compute_effective_policy` against those exact DB rows.
-- **Q: Why did V3.0.1 score 39/40 on official live evals instead of 40/40?**
-  - Intent #34 asks for `"a dessert under 150"` for a veg, tree-nut-allergic user in Hyderabad. In the unmodified dataset, Hyderabad has `0` open veg tree-nut-free dishes ≤ ₹150 and `0` open veg tree-nut-free `Desserts` at any price. Genie incurred `0` violations and honestly informed the user instead of hallucinating a dish, and we intentionally did not alter evaluation assertions.
+- **Q: How did you resolve the multi-constraint edge case caught on official eval #34 (39/40 → 40/40) without hardcoding?**
+  - Intent #34 asks for `"a dessert under 150"` in Hyderabad (veg, tree-nut allergy). Hyderabad has `0` open desserts and `0` open safe dishes ≤ ₹150 (cheapest safe dish is ₹184). Previously, when BOTH dish/cuisine AND budget missed simultaneously, `search_restaurants_service` and `compute_what_if_alternatives` returned empty `alternatives: []` and `what_if_options: []`. Adding a general strictly safety-compliant lowest-cost open-city fallback + user-authorized `BUDGET_AND_CUISINE_RELAX` option surfaces real safe alternatives starting at ₹184 while keeping `count=0`, cart empty, and hard budget/diet/allergen blocks enforced (`test_d14`, `40/40` live evals, `0%` violations).
 - **Q: How does the Pareto Negotiator work, and do you claim global optimality?**
   - Within each open restaurant, hard constraints filter candidates first, then bounded combinatorial search builds feasible single-restaurant combos, and `_extract_pareto_frontier` computes exact non-dominated plans across `(cost, ETA, -rating, -course_variety)`. We claim non-dominance over the searched candidate space, not global combinatorial optimality.
 
@@ -62,5 +62,5 @@
 ```text
 Twiggy Genie V3.0.1 is a hardened simulated AI food concierge & remote Streamable HTTP MCP server (/mcp, 10 tools, scoped tokens, 5 MCP Apps UI resources) over an unmodified 120-restaurant, 3,000-dish PostgreSQL catalogue.
 Features SafeCart, ConfirmLock (2-step >₹2,000), Food Passport, Pareto Negotiator, What-If counterfactuals, Rescue reconciliation, Trust provenance, Autopilot plans, Decision Receipts & Group Dining.
-Verified: 54/54 Postgres tests, 100/100 stress, 12/12 + 39/40 real-LLM evals (0% violations), 50-VU load test (0 dup/err), 0 npm vulns & green CI.
+Verified: 55/55 Postgres tests, 100/100 stress, 12/12 + 40/40 real-LLM evals (0% violations), 50-VU load test (0 dup/err), 0 npm vulns & green CI.
 ```
