@@ -3,22 +3,27 @@
 import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
+  Award,
   CheckCircle2,
   Clock,
   Flame,
   Plus,
+  RotateCcw,
   ShieldCheck,
   Star,
   XCircle,
+  Zap,
 } from "lucide-react";
 import type { DishCard, OrderPreviewPayload, OrderView } from "@/lib/types";
 
 export function DishRecommendationCard({
   dish,
+  index,
   onAdd,
   adding,
 }: {
   dish: DishCard;
+  index?: number;
   onAdd: (dishId: string) => void;
   adding: boolean;
 }) {
@@ -30,11 +35,16 @@ export function DishRecommendationCard({
         : "border-red-600 text-red-700 bg-red-50";
 
   return (
-    <div className="bg-surface border border-borderWarm rounded-xl p-3.5 flex flex-col justify-between gap-2.5 shadow-sm hover:border-orange-300 transition">
+    <div className="bg-surface border border-borderWarm rounded-xl p-3.5 flex flex-col justify-between gap-2.5 shadow-sm hover:border-orange-300 hover:shadow transition animate-fade-in-up">
       <div>
         <div className="flex items-start justify-between gap-2">
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-1.5 flex-wrap">
+              {index !== undefined && (
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sand text-charcoal font-mono">
+                  #{index + 1}
+                </span>
+              )}
               <span className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded border ${vegColor}`}>
                 {dish.veg_type}
               </span>
@@ -50,7 +60,7 @@ export function DishRecommendationCard({
               )}
             </div>
             <h4 className="font-semibold text-sm text-charcoal mt-1 leading-snug">{dish.name}</h4>
-            <p className="text-xs text-stoneMuted">
+            <p className="text-xs text-stoneMuted truncate">
               {dish.restaurant_name} · {dish.cuisine}
             </p>
           </div>
@@ -77,11 +87,11 @@ export function DishRecommendationCard({
 
         <div className="mt-2 text-[11px]">
           {dish.allergens.length > 0 ? (
-            <span className="text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md">
+            <span className="text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md inline-block">
               Declared allergens: {dish.allergens.join(", ")}
             </span>
           ) : (
-            <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
+            <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md inline-block">
               No declared allergens listed
             </span>
           )}
@@ -97,6 +107,105 @@ export function DishRecommendationCard({
         <Plus className="w-3.5 h-3.5" />
         {adding ? "Adding..." : "Add to Cart"}
       </button>
+    </div>
+  );
+}
+
+export function DishComparisonCard({
+  dishes,
+  onAdd,
+  addingDishId,
+}: {
+  dishes: DishCard[];
+  onAdd: (dishId: string) => void;
+  addingDishId: string | null;
+}) {
+  if (dishes.length < 2) return null;
+  const shown = dishes.slice(0, 4);
+  const minPrice = Math.min(...shown.map((d) => d.price));
+  const minEta = Math.min(...shown.map((d) => d.eta_minutes));
+  const maxRating = Math.max(...shown.map((d) => d.rating));
+
+  return (
+    <div className="bg-surface border border-borderWarm rounded-2xl overflow-hidden shadow-sm animate-fade-in-up">
+      <div className="px-3.5 py-2.5 bg-sand/60 border-b border-borderWarm flex items-center justify-between text-xs">
+        <span className="font-display font-bold text-charcoal">Grounded Dish Comparison</span>
+        <span className="text-[11px] text-stoneMuted">Server-verified prices, ETA &amp; allergens</span>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-xs border-collapse">
+          <thead>
+            <tr className="border-b border-borderWarm text-[11px] text-stoneMuted bg-ivory/70">
+              <th className="py-2 px-3 font-semibold">Option</th>
+              <th className="py-2 px-2.5 font-semibold">Price</th>
+              <th className="py-2 px-2.5 font-semibold">ETA</th>
+              <th className="py-2 px-2.5 font-semibold">Rating</th>
+              <th className="py-2 px-2.5 font-semibold">Spice</th>
+              <th className="py-2 px-2.5 font-semibold">Allergens</th>
+              <th className="py-2 px-3 font-semibold text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-borderWarm/70">
+            {shown.map((d, idx) => (
+              <tr key={d.dish_id} className="hover:bg-ivory/60 transition">
+                <td className="py-2.5 px-3">
+                  <div className="font-semibold text-charcoal flex items-center gap-1.5 flex-wrap">
+                    <span className="font-mono text-[10px] text-stoneMuted">#{idx + 1}</span>
+                    <span>{d.name}</span>
+                    {d.jain_friendly && (
+                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-semibold">
+                        Jain
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-stoneMuted">{d.restaurant_name}</div>
+                </td>
+                <td className="py-2.5 px-2.5 whitespace-nowrap">
+                  <span className="font-bold text-charcoal">₹{d.price}</span>
+                  {d.price === minPrice && (
+                    <span className="ml-1 inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[9px] font-semibold">
+                      Best value
+                    </span>
+                  )}
+                </td>
+                <td className="py-2.5 px-2.5 whitespace-nowrap">
+                  <span>~{d.eta_minutes}m</span>
+                  {d.eta_minutes === minEta && (
+                    <span className="ml-1 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-orange-50 text-accent text-[9px] font-semibold">
+                      <Zap className="w-2.5 h-2.5" /> Fastest
+                    </span>
+                  )}
+                </td>
+                <td className="py-2.5 px-2.5 whitespace-nowrap">
+                  <span className="inline-flex items-center gap-0.5 font-medium">
+                    <Star className="w-3 h-3 text-amber-500 fill-amber-500" />
+                    {d.rating.toFixed(1)}
+                  </span>
+                  {d.rating === maxRating && (
+                    <Award className="w-3 h-3 inline ml-1 text-amber-600" />
+                  )}
+                </td>
+                <td className="py-2.5 px-2.5 whitespace-nowrap text-stoneMuted">
+                  {d.spice_level}/5
+                </td>
+                <td className="py-2.5 px-2.5 text-[11px] text-stoneMuted">
+                  {d.allergens.length > 0 ? d.allergens.join(", ") : "None listed"}
+                </td>
+                <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                  <button
+                    type="button"
+                    disabled={addingDishId === d.dish_id}
+                    onClick={() => onAdd(d.dish_id)}
+                    className="px-2.5 py-1 rounded-lg bg-accent-soft hover:bg-accent hover:text-white text-accent font-semibold text-[11px] border border-orange-200 transition disabled:opacity-50"
+                  >
+                    {addingDishId === d.dish_id ? "..." : "+ Add"}
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -145,7 +254,7 @@ export function OrderPreviewCard({
 
   return (
     <div
-      className={`rounded-2xl border p-4 shadow-sm ${
+      className={`rounded-2xl border p-4 shadow-sm animate-fade-in-up ${
         placedOrder
           ? "bg-emerald-50/70 border-emerald-300"
           : isStale || isExpired
@@ -276,13 +385,17 @@ export function LiveOrderInlineCard({
   order,
   onCancel,
   cancelling,
+  onReorder,
+  reordering,
 }: {
   order: OrderView;
   onCancel: (orderId: string) => void;
   cancelling: boolean;
+  onReorder?: (order: OrderView) => void;
+  reordering?: boolean;
 }) {
   return (
-    <div className="rounded-2xl border border-emerald-300 bg-surface p-4 shadow-sm">
+    <div className="rounded-2xl border border-emerald-300 bg-surface p-4 shadow-sm animate-fade-in-up">
       <div className="flex items-center justify-between gap-2 mb-2">
         <div>
           <span className="text-[11px] font-mono text-stoneMuted">{order.order_id}</span>
@@ -301,11 +414,24 @@ export function LiveOrderInlineCard({
         </span>
       </div>
 
+      {order.items && order.items.length > 0 && (
+        <div className="mb-2.5 flex flex-wrap gap-1.5 text-[11px] text-charcoal">
+          {order.items.map((it) => (
+            <span
+              key={it.dish_id}
+              className="px-2 py-0.5 rounded-md bg-ivory border border-borderWarm"
+            >
+              {it.quantity}× {it.name} (₹{it.line_total})
+            </span>
+          ))}
+        </div>
+      )}
+
       <div className="flex items-center gap-1 my-3">
         {order.timeline.map((step) => (
-          <div key={step.status} className="flex-1">
+          <div key={step.status} className="flex-1 min-w-0">
             <div
-              className={`h-1.5 rounded-full ${
+              className={`h-1.5 rounded-full transition-colors ${
                 step.status === "CANCELLED"
                   ? "bg-red-500"
                   : step.reached
@@ -318,21 +444,34 @@ export function LiveOrderInlineCard({
         ))}
       </div>
 
-      <div className="flex items-center justify-between text-xs text-stoneMuted pt-2 border-t border-borderWarm">
+      <div className="flex items-center justify-between gap-2 flex-wrap text-xs text-stoneMuted pt-2 border-t border-borderWarm">
         <span>
           Total <strong className="text-charcoal">₹{order.total_amount}</strong> · Catalogue ETA ~
           {order.catalogue_eta_minutes} min
         </span>
-        {order.cancellable && order.status !== "CANCELLED" && (
-          <button
-            type="button"
-            disabled={cancelling}
-            onClick={() => onCancel(order.order_id)}
-            className="px-2.5 py-1 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 font-semibold text-xs transition"
-          >
-            {cancelling ? "Cancelling..." : "Cancel Order"}
-          </button>
-        )}
+        <div className="flex items-center gap-1.5">
+          {onReorder && (
+            <button
+              type="button"
+              disabled={reordering}
+              onClick={() => onReorder(order)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-orange-200 bg-accent-soft hover:bg-accent hover:text-white text-accent font-semibold text-xs transition disabled:opacity-50"
+            >
+              <RotateCcw className="w-3 h-3" />
+              {reordering ? "Adding..." : "Reorder"}
+            </button>
+          )}
+          {order.cancellable && order.status !== "CANCELLED" && (
+            <button
+              type="button"
+              disabled={cancelling}
+              onClick={() => onCancel(order.order_id)}
+              className="px-2.5 py-1 rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 font-semibold text-xs transition"
+            >
+              {cancelling ? "Cancelling..." : "Cancel Order"}
+            </button>
+          )}
+        </div>
       </div>
       <p className="mt-1.5 text-[10px] text-stoneMuted">{order.simulation_note}</p>
     </div>

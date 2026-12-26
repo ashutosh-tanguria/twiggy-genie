@@ -4,10 +4,14 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronRight,
+  Columns2,
+  Heart,
+  LayoutGrid,
   Mic,
   MicOff,
   RotateCw,
   Send,
+  ShieldAlert,
   Sparkles,
   Volume2,
   VolumeX,
@@ -22,14 +26,21 @@ import type {
   OrderView,
   Profile,
   ToolTraceItem,
+  UserPreferences,
 } from "@/lib/types";
-import { DishRecommendationCard, LiveOrderInlineCard, OrderPreviewCard } from "./OrderCards";
+import {
+  DishComparisonCard,
+  DishRecommendationCard,
+  LiveOrderInlineCard,
+  OrderPreviewCard,
+} from "./OrderCards";
+import { RichText } from "./RichText";
 
 const STARTER_PROMPTS = [
   "Bhai ₹300 ke andar kuch mast spicy veg khana hai, no peanuts",
   "Quick lunch without peanuts",
   "Jain-friendly dinner under ₹350",
-  "Something light and less spicy, no dairy",
+  "Compare two light options under ₹350, no dairy",
 ];
 
 const ROUTE_LABELS: Record<string, string> = {
@@ -38,6 +49,20 @@ const ROUTE_LABELS: Record<string, string> = {
   order_tracking: "Tracking",
   general_concierge: "Concierge",
   yes_gate: "Yes Gate",
+  duplicate_guard: "Dedup Guard",
+};
+
+const BLOCK_CODE_LABELS: Record<string, string> = {
+  ALLERGEN_CONFLICT: "Blocked: Allergen conflict",
+  DIET_CONFLICT: "Blocked: Diet policy",
+  JAIN_CONFLICT: "Blocked: Non-Jain",
+  BUDGET_EXCEEDED: "Blocked: Over budget",
+  ETA_EXCEEDED: "Blocked: Over ETA limit",
+  CLOSED_RESTAURANT: "Blocked: Restaurant closed",
+  HIGH_VALUE_ACK_REQUIRED: "Requires >₹2,000 confirmation",
+  NOT_FOUND: "No exact match (showing safe alternatives)",
+  CITY_MISMATCH: "Blocked: Different city",
+  CART_RESTAURANT_CONFLICT: "Single-restaurant cart rule",
 };
 
 interface SpeechRecLike {
@@ -54,6 +79,7 @@ interface SpeechRecLike {
 interface ChatWorkspaceProps {
   profile: Profile;
   cart: CartView | null;
+  preferences: UserPreferences | null;
   conversationId: string | null;
   messages: ChatTurnMessage[];
   setConversationId: (id: string | null) => void;
@@ -66,6 +92,7 @@ interface ChatWorkspaceProps {
 export function ChatWorkspace({
   profile,
   cart,
+  preferences,
   conversationId,
   messages,
   setConversationId,
@@ -80,6 +107,7 @@ export function ChatWorkspace({
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
+  const [compareViews, setCompareViews] = useState<Record<string, boolean>>({});
   const [listening, setListening] = useState(false);
   const [voiceNote, setVoiceNote] = useState<string | null>(null);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
@@ -352,6 +380,10 @@ export function ChatWorkspace({
     window.speechSynthesis.speak(utt);
   };
 
+  const welcomePrompts = preferences?.has_history
+    ? ["Bhai mera usual order dikha", ...STARTER_PROMPTS.slice(0, 3)]
+    : STARTER_PROMPTS;
+
   return (
     <div className="flex flex-col h-full bg-ivory">
       {/* Context strip */}
@@ -386,26 +418,84 @@ export function ChatWorkspace({
       {/* Chat message feed */}
       <div className="flex-1 overflow-y-auto thin-scroll px-4 py-5 space-y-5">
         {messages.length === 0 ? (
-          <div className="max-w-xl mx-auto py-8 text-center space-y-5">
-            <div className="w-12 h-12 rounded-2xl bg-accent-soft border border-orange-200 text-accent flex items-center justify-center mx-auto">
+          <div className="max-w-2xl mx-auto py-6 text-center space-y-6 animate-fade-in-up">
+            <div className="w-12 h-12 rounded-2xl bg-accent-soft border border-orange-200 text-accent flex items-center justify-center mx-auto shadow-sm">
               <Sparkles className="w-6 h-6" />
             </div>
             <div>
-              <h2 className="font-display font-bold text-xl text-charcoal">
+              <h2 className="font-display font-bold text-2xl tracking-tight text-charcoal">
                 What are you craving in {profile.city}, {profile.name.split(" ")[0]}?
               </h2>
-              <p className="text-sm text-stoneMuted mt-1">
+              <p className="text-sm text-stoneMuted mt-1.5 max-w-md mx-auto">
                 Ask in English or Hinglish. Every dish is filtered by SafeCart and confirmed with
                 ConfirmLock before ordering.
               </p>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-left">
-              {STARTER_PROMPTS.map((prompt) => (
+
+            {/* Personalized "Your Usual" Quick-Reorder Strip (strictly SafeCart-validated) */}
+            {preferences?.has_history && preferences.reorder_suggestions.length > 0 && (
+              <div className="bg-surface border border-borderWarm rounded-2xl p-4 text-left shadow-sm space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <Heart className="w-4 h-4 text-accent fill-orange-100" />
+                    <div>
+                      <div className="font-display font-bold text-sm text-charcoal">
+                        Your Usual in {profile.city}
+                      </div>
+                      <div className="text-[11px] text-stoneMuted">
+                        Learned from {preferences.order_count} past order
+                        {preferences.order_count === 1 ? "" : "s"} · verified safe against current rules
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => sendMessage("Bhai mera usual order dikha")}
+                    className="px-3 py-1 rounded-full bg-accent-soft hover:bg-orange-100 text-accent text-xs font-semibold border border-orange-200 transition"
+                  >
+                    Ask Genie for my usual
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {preferences.reorder_suggestions.slice(0, 3).map((d) => (
+                    <div
+                      key={d.dish_id}
+                      className="rounded-xl border border-borderWarm bg-ivory/80 p-2.5 flex flex-col justify-between gap-2"
+                    >
+                      <div>
+                        <div className="text-xs font-semibold text-charcoal leading-snug">
+                          {d.name}
+                        </div>
+                        <div className="text-[11px] text-stoneMuted truncate">
+                          {d.restaurant_name} · ₹{d.price}
+                        </div>
+                        {d.times_ordered && (
+                          <div className="text-[10px] text-accent font-medium mt-0.5">
+                            Ordered {d.times_ordered}× before
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={addingDishId === d.dish_id}
+                        onClick={() => handleAddDish(d.dish_id)}
+                        className="w-full py-1.5 rounded-lg bg-surface hover:bg-accent hover:text-white border border-borderWarm text-charcoal text-[11px] font-semibold transition disabled:opacity-50"
+                      >
+                        {addingDishId === d.dish_id ? "Adding..." : "+ Quick Add"}
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left">
+              {welcomePrompts.map((prompt) => (
                 <button
                   key={prompt}
                   type="button"
                   onClick={() => sendMessage(prompt)}
-                  className="p-3 rounded-xl border border-borderWarm bg-surface hover:border-accent hover:bg-accent-soft/40 text-xs text-charcoal leading-snug transition shadow-sm"
+                  className="p-3.5 rounded-xl border border-borderWarm bg-surface hover:border-accent hover:bg-accent-soft/40 text-xs text-charcoal leading-snug transition shadow-sm"
                 >
                   &ldquo;{prompt}&rdquo;
                 </button>
@@ -415,13 +505,17 @@ export function ChatWorkspace({
         ) : (
           <div className="max-w-3xl mx-auto space-y-5">
             {messages.map((msg) => {
-              const traceOpen = expandedTraces[msg.id] ?? (msg.streaming || (msg.blocked_reasons?.length || 0) > 0);
+              const traceOpen = expandedTraces[msg.id] ?? Boolean(msg.streaming);
+              const isCompare = Boolean(compareViews[msg.id]);
+              const hasDishes = Boolean(msg.dishes && msg.dishes.length > 0);
+              const hasNearMiss = Boolean(msg.dishes?.some((d) => d.is_near_miss));
+
               return (
                 <div
                   key={msg.id}
-                  className={`flex flex-col gap-2 ${msg.role === "user" ? "items-end" : "items-start"}`}
+                  className={`flex flex-col gap-2 animate-fade-in-up ${msg.role === "user" ? "items-end" : "items-start"}`}
                 >
-                  {/* Collapsible real Tool Trace */}
+                  {/* Collapsible real MCP Tool Trace */}
                   {msg.role === "assistant" && msg.tool_trace && msg.tool_trace.length > 0 && (
                     <div className="w-full max-w-2xl rounded-xl border border-borderWarm bg-surface/90 text-xs overflow-hidden">
                       <button
@@ -438,18 +532,6 @@ export function ChatWorkspace({
                           {msg.route && ROUTE_LABELS[msg.route] && (
                             <span className="px-1.5 py-0.5 rounded bg-surface border border-borderWarm text-[10px] text-charcoal font-medium">
                               {ROUTE_LABELS[msg.route]}
-                            </span>
-                          )}
-                          {msg.blocked_reasons && msg.blocked_reasons.length > 0 && (
-                            <span className="ml-1 inline-flex gap-1">
-                              {msg.blocked_reasons.slice(0, 3).map((r) => (
-                                <span
-                                  key={r}
-                                  className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-mono"
-                                >
-                                  {r}
-                                </span>
-                              ))}
                             </span>
                           )}
                         </span>
@@ -492,15 +574,38 @@ export function ChatWorkspace({
                     </div>
                   )}
 
+                  {/* Blocked-Because Chips (human-readable transparency) */}
+                  {msg.role === "assistant" && msg.blocked_reasons && msg.blocked_reasons.length > 0 && (
+                    <div className="w-full max-w-2xl flex items-center flex-wrap gap-1.5">
+                      {msg.blocked_reasons.slice(0, 4).map((code) => (
+                        <span
+                          key={code}
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-300 text-amber-950 text-[11px] font-medium"
+                        >
+                          <ShieldAlert className="w-3 h-3 text-amber-700" />
+                          {BLOCK_CODE_LABELS[code] || code}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+
                   {/* Message bubble */}
                   <div
-                    className={`rounded-2xl px-4 py-3 text-sm leading-relaxed max-w-2xl whitespace-pre-wrap ${
+                    className={`rounded-2xl px-4 py-3 text-sm leading-relaxed max-w-2xl ${
                       msg.role === "user"
                         ? "bg-charcoal text-white rounded-br-sm"
                         : "bg-surface border border-borderWarm text-charcoal rounded-bl-sm shadow-sm"
                     }`}
                   >
-                    {msg.content || (msg.streaming ? "Checking menus & SafeCart policies..." : "")}
+                    {msg.content ? (
+                      <RichText text={msg.content} inverse={msg.role === "user"} />
+                    ) : msg.streaming ? (
+                      <span className="inline-flex items-center gap-2 text-stoneMuted">
+                        <span className="w-2 h-2 rounded-full bg-accent animate-pulse" />
+                        Checking menus &amp; SafeCart policies...
+                      </span>
+                    ) : null}
+
                     {msg.role === "assistant" && !msg.streaming && msg.error && msg.retryPrompt && (
                       <div className="mt-2.5">
                         <button
@@ -534,17 +639,55 @@ export function ChatWorkspace({
                     )}
                   </div>
 
-                  {/* Interactive Dish Cards */}
-                  {msg.dishes && msg.dishes.length > 0 && (
-                    <div className="w-full max-w-2xl grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {msg.dishes.map((dish) => (
-                        <DishRecommendationCard
-                          key={dish.dish_id}
-                          dish={dish}
+                  {/* Interactive Dish Cards + Grounded Dish Comparison Toggle */}
+                  {hasDishes && msg.dishes && (
+                    <div className="w-full max-w-2xl space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-stoneMuted px-0.5">
+                        <span>
+                          {hasNearMiss
+                            ? "Safe near-miss alternatives matching your diet & allergen rules"
+                            : `Showing ${msg.dishes.length} SafeCart-verified option${msg.dishes.length === 1 ? "" : "s"}`}
+                        </span>
+                        {msg.dishes.length >= 2 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCompareViews((prev) => ({ ...prev, [msg.id]: !isCompare }))
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-borderWarm bg-surface hover:bg-sand text-charcoal font-semibold transition"
+                          >
+                            {isCompare ? (
+                              <>
+                                <LayoutGrid className="w-3 h-3 text-accent" /> Card View
+                              </>
+                            ) : (
+                              <>
+                                <Columns2 className="w-3 h-3 text-accent" /> Compare {msg.dishes.length} Options
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
+
+                      {isCompare ? (
+                        <DishComparisonCard
+                          dishes={msg.dishes}
                           onAdd={handleAddDish}
-                          adding={addingDishId === dish.dish_id}
+                          addingDishId={addingDishId}
                         />
-                      ))}
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {msg.dishes.map((dish, idx) => (
+                            <DishRecommendationCard
+                              key={dish.dish_id}
+                              dish={dish}
+                              index={idx}
+                              onAdd={handleAddDish}
+                              adding={addingDishId === dish.dish_id}
+                            />
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
 

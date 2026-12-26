@@ -5,6 +5,7 @@ import type {
   OrderView,
   Profile,
   SafetyDemoResult,
+  UserPreferences,
 } from "./types";
 
 export const API_BASE =
@@ -74,6 +75,11 @@ export const api = {
 
   updateProfile: (payload: Partial<Profile>) =>
     apiFetch<Profile>("/api/profile", { method: "PATCH", body: JSON.stringify(payload) }),
+
+  getPreferences: () => apiFetch<UserPreferences>("/api/profile/preferences"),
+
+  clearPreferences: () =>
+    apiFetch<UserPreferences>("/api/profile/preferences/clear", { method: "POST" }),
 
   getCart: () => apiFetch<CartView>("/api/cart"),
 

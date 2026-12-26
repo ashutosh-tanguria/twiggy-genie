@@ -18,7 +18,7 @@ import { CartSidebar } from "@/components/CartSidebar";
 import { ChatWorkspace } from "@/components/ChatWorkspace";
 import { OrdersScreen } from "@/components/OrdersScreen";
 import { ProfilePanel } from "@/components/ProfilePanel";
-import { ConnectMcpModal, SafetyDemosPanel } from "@/components/SafetyDemosModal";
+import { ConnectMcpModal, SafetyDemosModal } from "@/components/SafetyDemosModal";
 import { API_BASE, api, getStoredToken, setStoredToken } from "@/lib/api";
 import type {
   CartView,
@@ -28,6 +28,7 @@ import type {
   OrderView,
   Profile,
   ToolTraceItem,
+  UserPreferences,
 } from "@/lib/types";
 
 type Tab = "chat" | "orders" | "profile";
@@ -37,6 +38,7 @@ export default function TwiggyGenieApp() {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [cart, setCart] = useState<CartView | null>(null);
   const [orders, setOrders] = useState<OrderView[]>([]);
+  const [preferences, setPreferences] = useState<UserPreferences | null>(null);
   const [tab, setTab] = useState<Tab>("chat");
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatTurnMessage[]>([]);
@@ -45,19 +47,21 @@ export default function TwiggyGenieApp() {
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
-  const [showSafetyDemos, setShowSafetyDemos] = useState(false);
+  const [showSafetyModal, setShowSafetyModal] = useState(false);
   const [showMcpModal, setShowMcpModal] = useState(false);
 
   const loadWorkspaceData = useCallback(async () => {
-    const [p, c, o, convs] = await Promise.all([
+    const [p, c, o, prefs, convs] = await Promise.all([
       api.getProfile(),
       api.getCart(),
       api.listOrders(),
+      api.getPreferences().catch(() => null),
       api.listConversations().catch(() => ({ ok: true, conversations: [] })),
     ]);
     setProfile(p);
     setCart(c);
     setOrders(o.orders || []);
+    setPreferences(prefs);
 
     // Restore the most recent conversation on page refresh so messages/cards persist
     const latest = convs.conversations?.[0];
@@ -123,6 +127,8 @@ export default function TwiggyGenieApp() {
     setMessages((prev) =>
       prev.map((m) => (m.order?.order_id === order.order_id ? { ...m, order } : m))
     );
+    // Refresh PostgreSQL preference memory in background when order changes
+    api.getPreferences().then(setPreferences).catch(() => {});
   }, []);
 
   // Single centralized SSE tracking stream for the active order (prevents duplicate connections)
@@ -157,6 +163,7 @@ export default function TwiggyGenieApp() {
     setProfile(null);
     setCart(null);
     setOrders([]);
+    setPreferences(null);
     setMessages([]);
     setConversationId(null);
   };
@@ -209,8 +216,8 @@ export default function TwiggyGenieApp() {
           id: `prev_${Date.now()}`,
           role: "assistant",
           content: prev.requires_high_value_ack
-            ? `Order preview ready for ₹${prev.preview.total_amount}. Because this exceeds ₹2,000, two separate confirmations are required.`
-            : `Order preview ready for ₹${prev.preview.total_amount}. Click Confirm Order on the card below when you're ready.`,
+            ? `Order preview ready for **₹${prev.preview.total_amount}**. Because this exceeds ₹2,000, two separate confirmations are required.`
+            : `Order preview ready for **₹${prev.preview.total_amount}**. Click **Confirm Order** on the card below when you're ready.`,
           preview: prev,
         },
       ]);
@@ -266,14 +273,14 @@ export default function TwiggyGenieApp() {
     <div className="flex flex-col h-full bg-surface border-r border-borderWarm">
       <div className="p-4 border-b border-borderWarm flex items-center justify-between">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-accent flex items-center justify-center text-white">
+          <div className="w-8 h-8 rounded-lg bg-accent flex items-center justify-center text-white shadow-sm">
             <UtensilsCrossed className="w-4 h-4" />
           </div>
           <div>
             <div className="font-display font-bold text-sm text-charcoal leading-tight">
               Twiggy Genie
             </div>
-            <div className="text-[10px] text-stoneMuted">AI Food Concierge</div>
+            <div className="text-[10px] text-stoneMuted">AI Food Concierge · v1.1</div>
           </div>
         </div>
         <button
@@ -285,11 +292,11 @@ export default function TwiggyGenieApp() {
         </button>
       </div>
 
-      <div className="p-3 space-y-1">
+      <div className="p-3 space-y-1 flex-1">
         <button
           type="button"
           onClick={handleNewChat}
-          className="w-full py-2 px-3 rounded-xl bg-accent-soft hover:bg-orange-100 text-accent font-semibold text-xs flex items-center gap-2 border border-orange-200 transition mb-2"
+          className="w-full py-2 px-3 rounded-xl bg-accent-soft hover:bg-orange-100 text-accent font-semibold text-xs flex items-center gap-2 border border-orange-200 transition mb-2.5"
         >
           <PlusCircle className="w-4 h-4" />
           New Order Chat
@@ -310,9 +317,9 @@ export default function TwiggyGenieApp() {
                 setTab(item.id);
                 setMobileNavOpen(false);
               }}
-              className={`w-full py-2 px-3 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition ${
+              className={`w-full py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center gap-2.5 transition ${
                 active
-                  ? "bg-charcoal text-white"
+                  ? "bg-charcoal text-white shadow-sm"
                   : "text-stoneMuted hover:bg-sand hover:text-charcoal"
               }`}
             >
@@ -321,34 +328,58 @@ export default function TwiggyGenieApp() {
             </button>
           );
         })}
-      </div>
 
-      {/* Compact Safety Demos Drawer Toggle + Inline Panel */}
-      <div className="flex-1 overflow-y-auto thin-scroll px-3 py-2 border-t border-borderWarm">
-        <button
-          type="button"
-          onClick={() => setShowSafetyDemos((v) => !v)}
-          className="w-full py-2 px-2.5 rounded-xl bg-ivory hover:bg-sand border border-borderWarm text-xs font-semibold text-charcoal flex items-center justify-between mb-2"
-        >
-          <span className="inline-flex items-center gap-1.5">
-            <ShieldAlert className="w-3.5 h-3.5 text-accent" />
-            Try to Break Me
-          </span>
-          <span className="text-[10px] text-stoneMuted">{showSafetyDemos ? "Hide" : "4 demos"}</span>
-        </button>
-        {showSafetyDemos && <SafetyDemosPanel />}
+        {preferences?.has_history && (
+          <div className="mt-4 pt-3 border-t border-borderWarm px-1 space-y-1.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-stoneMuted px-1">
+              Taste Memory
+            </div>
+            <div className="rounded-xl bg-ivory border border-borderWarm p-2.5 text-[11px] space-y-1">
+              <div className="font-semibold text-charcoal">
+                {preferences.order_count} order{preferences.order_count === 1 ? "" : "s"} learned
+              </div>
+              {preferences.favourite_cuisines[0] && (
+                <div className="text-stoneMuted">
+                  Fav: {preferences.favourite_cuisines.slice(0, 2).map((c) => c.cuisine).join(", ")}
+                </div>
+              )}
+              {preferences.typical_spend_inr && (
+                <div className="text-stoneMuted">Typical spend: ~₹{preferences.typical_spend_inr}</div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="p-3 border-t border-borderWarm space-y-1.5">
         <button
           type="button"
-          onClick={() => setShowMcpModal(true)}
+          onClick={() => {
+            setShowSafetyModal(true);
+            setMobileNavOpen(false);
+          }}
+          className="w-full py-2 px-3 rounded-xl bg-ivory hover:bg-sand border border-borderWarm text-xs font-semibold text-charcoal flex items-center justify-between transition"
+        >
+          <span className="inline-flex items-center gap-2">
+            <ShieldAlert className="w-3.5 h-3.5 text-accent" />
+            Try to Break Me
+          </span>
+          <span className="text-[10px] text-stoneMuted">4 demos</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setShowMcpModal(true);
+            setMobileNavOpen(false);
+          }}
           className="w-full py-2 px-3 rounded-xl border border-borderWarm bg-ivory hover:bg-sand text-xs font-semibold text-charcoal flex items-center gap-2 transition"
         >
           <Terminal className="w-3.5 h-3.5 text-accent" />
           Connect via MCP
         </button>
-        <div className="flex items-center justify-between px-2 pt-1">
+
+        <div className="flex items-center justify-between px-2 pt-1.5">
           <div className="min-w-0">
             <div className="text-xs font-semibold text-charcoal truncate">{profile.name}</div>
             <div className="text-[10px] text-stoneMuted truncate">{profile.email}</div>
@@ -406,6 +437,7 @@ export default function TwiggyGenieApp() {
             <ChatWorkspace
               profile={profile}
               cart={cart}
+              preferences={preferences}
               conversationId={conversationId}
               messages={messages}
               setConversationId={setConversationId}
@@ -421,6 +453,8 @@ export default function TwiggyGenieApp() {
                 orders={orders}
                 onRefresh={() => api.listOrders().then((r) => setOrders(r.orders || []))}
                 onOrderUpdated={handleOrderCreatedOrUpdated}
+                onCartUpdated={setCart}
+                onSwitchToChat={() => setTab("chat")}
               />
             </div>
           )}
@@ -428,11 +462,17 @@ export default function TwiggyGenieApp() {
             <div className="flex-1 overflow-y-auto thin-scroll">
               <ProfilePanel
                 profile={profile}
+                preferences={preferences}
                 onUpdated={async (updated) => {
                   setProfile(updated);
-                  const freshCart = await api.getCart();
+                  const [freshCart, freshPrefs] = await Promise.all([
+                    api.getCart(),
+                    api.getPreferences().catch(() => null),
+                  ]);
                   setCart(freshCart);
+                  if (freshPrefs) setPreferences(freshPrefs);
                 }}
+                onPreferencesCleared={setPreferences}
               />
             </div>
           )}
@@ -493,6 +533,7 @@ export default function TwiggyGenieApp() {
         )}
       </div>
 
+      {showSafetyModal && <SafetyDemosModal onClose={() => setShowSafetyModal(false)} />}
       {showMcpModal && <ConnectMcpModal onClose={() => setShowMcpModal(false)} />}
     </div>
   );

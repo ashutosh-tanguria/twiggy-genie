@@ -197,3 +197,36 @@ export interface SafetyDemoResult {
   summary: string;
   steps: Array<Record<string, unknown>>;
 }
+
+export interface UserPreferences {
+  ok: boolean;
+  has_history: boolean;
+  order_count: number;
+  cleared_at: string | null;
+  top_dishes: Array<{
+    dish_id: string;
+    name: string;
+    restaurant_id: string | null;
+    restaurant_name: string;
+    price: number | null;
+    times_ordered: number;
+    last_ordered_at: string;
+    currently_safe: boolean;
+    unavailable_reason: string | null;
+  }>;
+  favourite_restaurants: Array<{
+    restaurant_id: string;
+    name: string;
+    cuisine: string | null;
+    order_count: number;
+    is_open: boolean;
+    same_city: boolean;
+  }>;
+  favourite_cuisines: Array<{ cuisine: string; order_count: number }>;
+  preferred_spice_level: number | null;
+  preferred_spice_label: string | null;
+  typical_spend_inr: number | null;
+  avg_spend_inr: number | null;
+  reorder_suggestions: Array<DishCard & { times_ordered?: number }>;
+  safety_note: string;
+}

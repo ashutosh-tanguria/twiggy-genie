@@ -7,7 +7,23 @@
   body {
     height: 100%;
     overflow-x: hidden;
+    -webkit-font-smoothing: antialiased;
   }
+}
+
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in-up {
+  animation: fadeInUp 0.22s ease-out both;
 }
 
 .thin-scroll::-webkit-scrollbar {
