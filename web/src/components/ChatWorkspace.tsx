@@ -16,31 +16,47 @@ import {
   Volume2,
   VolumeX,
   Wrench,
+  X,
+  Zap,
 } from "lucide-react";
 import { api, streamChat } from "@/lib/api";
 import type {
   CartView,
   ChatTurnMessage,
   DishCard,
+  MealPlan,
   OrderPreviewPayload,
   OrderView,
   Profile,
   ToolTraceItem,
   UserPreferences,
+  WhatIfOption,
+  WhatIfPayload,
 } from "@/lib/types";
 import {
   DishComparisonCard,
   DishRecommendationCard,
   LiveOrderInlineCard,
+  MealPlanCard,
   OrderPreviewCard,
+  WhatIfCard,
 } from "./OrderCards";
 import { RichText } from "./RichText";
 
 const STARTER_PROMPTS = [
   "Bhai ₹300 ke andar kuch mast spicy veg khana hai, no peanuts",
-  "Quick lunch without peanuts",
+  "Plan dinner for two under ₹700",
   "Jain-friendly dinner under ₹350",
   "Compare two light options under ₹350, no dairy",
+];
+
+const SMART_COMBO_CHIPS: Array<{ id: string; label: string }> = [
+  { id: "best_value", label: "Best Value" },
+  { id: "fastest", label: "Fastest" },
+  { id: "top_rated", label: "Top Rated" },
+  { id: "complete_meal", label: "Complete Meal" },
+  { id: "spice_lover", label: "Spice Lover" },
+  { id: "my_usual", label: "My Usual" },
 ];
 
 const ROUTE_LABELS: Record<string, string> = {
@@ -50,6 +66,13 @@ const ROUTE_LABELS: Record<string, string> = {
   general_concierge: "Concierge",
   yes_gate: "Yes Gate",
   duplicate_guard: "Dedup Guard",
+  meal_planning: "Genie Optimizer",
+  what_if_alternatives: "What-If Engine",
+  express_view_cart: "Genie Express",
+  express_profile: "Genie Express",
+  express_track_order: "Genie Express",
+  express_order_history: "Genie Express",
+  express_usual: "Genie Express",
 };
 
 const BLOCK_CODE_LABELS: Record<string, string> = {
@@ -63,6 +86,7 @@ const BLOCK_CODE_LABELS: Record<string, string> = {
   NOT_FOUND: "No exact match (showing safe alternatives)",
   CITY_MISMATCH: "Blocked: Different city",
   CART_RESTAURANT_CONFLICT: "Single-restaurant cart rule",
+  PREVIOUS_PREVIEW_INVALIDATED: "Previous preview invalidated — fresh review required",
 };
 
 interface SpeechRecLike {
@@ -104,17 +128,36 @@ export function ChatWorkspace({
   const [input, setInput] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [addingDishId, setAddingDishId] = useState<string | null>(null);
+  const [applyingPlanId, setApplyingPlanId] = useState<string | null>(null);
+  const [whatIfBusyId, setWhatIfBusyId] = useState<string | null>(null);
+  const [comboLoadingMode, setComboLoadingMode] = useState<string | null>(null);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [expandedTraces, setExpandedTraces] = useState<Record<string, boolean>>({});
   const [compareViews, setCompareViews] = useState<Record<string, boolean>>({});
   const [listening, setListening] = useState(false);
+  const [voiceLang, setVoiceLang] = useState<"en-IN" | "hi-IN">("en-IN");
   const [voiceNote, setVoiceNote] = useState<string | null>(null);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const [actionBanner, setActionBanner] = useState<string | null>(null);
+  const [mealGreeting, setMealGreeting] = useState<{ greeting: string; suggested_prompt: string } | null>(null);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const recRef = useRef<SpeechRecLike | null>(null);
+
+  useEffect(() => {
+    api
+      .getMeta()
+      .then((m) => {
+        if (m.meal_context) {
+          setMealGreeting({
+            greeting: m.meal_context.greeting,
+            suggested_prompt: m.meal_context.suggested_prompt,
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -195,6 +238,16 @@ export function ChatWorkspace({
               );
             } else if (event === "cart_update") {
               onCartUpdated(data as unknown as CartView);
+            } else if (event === "meal_plan_update") {
+              const plans = (data.plans as MealPlan[]) || [];
+              setMessages((prev) =>
+                prev.map((m) => (m.id === asstMsgId ? { ...m, meal_plans: plans } : m))
+              );
+            } else if (event === "what_if_update") {
+              const wi = data as unknown as WhatIfPayload;
+              setMessages((prev) =>
+                prev.map((m) => (m.id === asstMsgId ? { ...m, what_if: wi } : m))
+              );
             } else if (event === "preview_update") {
               const previewPayload = data as unknown as OrderPreviewPayload;
               setMessages((prev) =>
@@ -213,9 +266,12 @@ export function ChatWorkspace({
                     ? {
                         ...m,
                         streaming: false,
+                        express_fast_path: Boolean(data.express_fast_path),
                         content: (data.message as string) || m.content,
                         tool_trace: (data.tool_trace as ToolTraceItem[]) || m.tool_trace,
                         dishes: (data.dishes as DishCard[]) || m.dishes,
+                        meal_plans: (data.meal_plans as MealPlan[]) || m.meal_plans,
+                        what_if: (data.what_if as WhatIfPayload | null) ?? m.what_if,
                         preview: (data.preview as OrderPreviewPayload | null) ?? m.preview,
                         order: (data.order as OrderView | null) ?? m.order,
                         blocked_reasons: (data.blocked_reasons as string[]) || m.blocked_reasons,
@@ -264,6 +320,118 @@ export function ChatWorkspace({
       setActionBanner(err instanceof Error ? err.message : "Could not add dish");
     } finally {
       setAddingDishId(null);
+    }
+  };
+
+  const handleQuickComboMode = async (modeId: string, modeLabel: string) => {
+    if (streaming || comboLoadingMode) return;
+    setComboLoadingMode(modeId);
+    setActionBanner(null);
+    try {
+      const res = await api.optimizeMealPlan({
+        mode: modeId,
+        diners_count: 1,
+        include_dessert: modeId === "complete_meal",
+      });
+      const userId = `u_${Date.now()}`;
+      const asstId = `a_${Date.now() + 1}`;
+      const hasPlans = res.plans && res.plans.length > 0;
+      setMessages((prev) => [
+        ...prev,
+        { id: userId, role: "user", content: `Build a ${modeLabel} combo` },
+        {
+          id: asstId,
+          role: "assistant",
+          route: hasPlans ? "meal_planning" : "what_if_alternatives",
+          express_fast_path: true,
+          content: hasPlans
+            ? `Here ${res.plans.length === 1 ? "is" : "are"} **${res.plans.length}** SafeCart-verified **${res.mode_label}** combo option(s) in **${res.city}** within your **₹${res.budget_limit}** budget. Adjust quantities if you like, then click **Apply Plan to Cart**.`
+            : `No **${res.mode_label}** combo fit all active constraints within **₹${res.budget_limit}**. Review the minimal safe What-If options below.`,
+          meal_plans: res.plans || [],
+          what_if: res.what_if || null,
+          allergen_note: res.allergen_note,
+          tool_trace: [
+            {
+              tool: "genie_optimizer",
+              status: hasPlans ? "completed" : "blocked",
+              summary: `Smart Combo Builder (${res.mode_label}): ${res.plans?.length || 0} plan(s) solved deterministically`,
+              blocked_reasons: [],
+            },
+          ],
+        },
+      ]);
+    } catch (err) {
+      setActionBanner(err instanceof Error ? err.message : "Could not generate smart combo");
+    } finally {
+      setComboLoadingMode(null);
+    }
+  };
+
+  const handleApplyMealPlan = async (
+    planId: string,
+    items: Array<{ dish_id: string; quantity: number }>
+  ) => {
+    setApplyingPlanId(planId);
+    setActionBanner(null);
+    try {
+      const res = await api.applyMealPlan(items, true);
+      if (res.ok) {
+        onCartUpdated(res);
+        setActionBanner(
+          `Applied ${res.item_count} item(s) to cart (₹${res.total_amount}). Click Preview Order in the cart when ready.`
+        );
+      } else {
+        setActionBanner(`Blocked (${res.code}): ${res.message}. Your previous cart is unchanged.`);
+      }
+    } catch (err) {
+      setActionBanner(err instanceof Error ? err.message : "Could not apply meal plan");
+    } finally {
+      setApplyingPlanId(null);
+    }
+  };
+
+  const handleAuthorizeWhatIf = async (opt: WhatIfOption) => {
+    setWhatIfBusyId(opt.id);
+    setActionBanner(null);
+    try {
+      const act = opt.action;
+      if (act.type === "set_budget" && act.max_budget) {
+        const updatedCart = await api.setOrderBudget(act.max_budget);
+        if (updatedCart.ok) onCartUpdated(updatedCart);
+        if (act.dish_id) {
+          const added = await api.addToCart(act.dish_id, act.quantity || 1);
+          if (added.ok) {
+            onCartUpdated(added);
+            setActionBanner(`Authorized budget ₹${act.max_budget} and added safe item to your cart.`);
+          } else {
+            setActionBanner(`Budget updated to ₹${act.max_budget}, but add blocked: ${added.message}`);
+          }
+        }
+      } else if (act.type === "accept_eta_and_add" && act.max_eta_minutes) {
+        const updatedCart = await api.setOrderEta(act.max_eta_minutes);
+        if (updatedCart.ok) onCartUpdated(updatedCart);
+        if (act.dish_id) {
+          const added = await api.addToCart(act.dish_id, act.quantity || 1);
+          if (added.ok) {
+            onCartUpdated(added);
+            setActionBanner(`Authorized ${act.max_eta_minutes}-min ETA and added safe item to your cart.`);
+          } else {
+            setActionBanner(`ETA limit updated to ${act.max_eta_minutes}m, but add blocked: ${added.message}`);
+          }
+        }
+      } else if (act.dish_id) {
+        const added = await api.addToCart(act.dish_id, act.quantity || 1);
+        if (added.ok) {
+          onCartUpdated(added);
+          setActionBanner(`Added safe alternative to your cart (₹${added.total_amount}).`);
+        } else {
+          setActionBanner(`Blocked (${added.code}): ${added.message}`);
+        }
+      }
+    } catch (err) {
+      setActionBanner(err instanceof Error ? err.message : "Could not apply What-If adjustment");
+    } finally {
+      setWhatIfBusyId(null);
     }
   };
 
@@ -341,7 +509,7 @@ export function ChatWorkspace({
       return;
     }
     const rec = new SR();
-    rec.lang = "en-IN";
+    rec.lang = voiceLang;
     rec.interimResults = false;
     rec.continuous = false;
     rec.onresult = (e) => {
@@ -349,19 +517,33 @@ export function ChatWorkspace({
       if (transcript) {
         setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
         setVoiceNote(
-          "Voice transcribed into the input box (uses browser speech service). Review/edit before sending — voice never auto-places orders."
+          "Transcript ready — edit if needed before sending. Voice uses the exact same SafeCart & ConfirmLock pipeline."
         );
       }
     };
     rec.onerror = () => {
       setListening(false);
-      setVoiceNote("Voice capture stopped or microphone permission denied. Typing works anytime.");
+      setVoiceNote(
+        "Microphone access was denied or capture stopped. Check browser permissions or type naturally in English/Hinglish."
+      );
     };
     rec.onend = () => setListening(false);
     recRef.current = rec;
     setListening(true);
-    setVoiceNote("Listening... speak in English or Hinglish.");
+    setVoiceNote(`Listening (${voiceLang === "hi-IN" ? "Hindi / Hinglish" : "English / Hinglish"})...`);
     rec.start();
+  };
+
+  const cancelVoiceInput = () => {
+    if (recRef.current) {
+      try {
+        recRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    setListening(false);
+    setVoiceNote("Voice recording cancelled.");
   };
 
   const toggleSpeak = (msgId: string, text: string) => {
@@ -382,7 +564,9 @@ export function ChatWorkspace({
 
   const welcomePrompts = preferences?.has_history
     ? ["Bhai mera usual order dikha", ...STARTER_PROMPTS.slice(0, 3)]
-    : STARTER_PROMPTS;
+    : mealGreeting
+      ? [mealGreeting.suggested_prompt, ...STARTER_PROMPTS.slice(0, 3)]
+      : STARTER_PROMPTS;
 
   return (
     <div className="flex flex-col h-full bg-ivory">
@@ -416,7 +600,12 @@ export function ChatWorkspace({
       </div>
 
       {/* Chat message feed */}
-      <div className="flex-1 overflow-y-auto thin-scroll px-4 py-5 space-y-5">
+      <div
+        className="flex-1 overflow-y-auto thin-scroll px-4 py-5 space-y-5"
+        role="log"
+        aria-live="polite"
+        aria-label="Twiggy Genie conversation"
+      >
         {messages.length === 0 ? (
           <div className="max-w-2xl mx-auto py-6 text-center space-y-6 animate-fade-in-up">
             <div className="w-12 h-12 rounded-2xl bg-accent-soft border border-orange-200 text-accent flex items-center justify-center mx-auto shadow-sm">
@@ -424,12 +613,31 @@ export function ChatWorkspace({
             </div>
             <div>
               <h2 className="font-display font-bold text-2xl tracking-tight text-charcoal">
-                What are you craving in {profile.city}, {profile.name.split(" ")[0]}?
+                {mealGreeting ? `${mealGreeting.greeting}, ` : "What are you craving in "}
+                {mealGreeting
+                  ? `${profile.name.split(" ")[0]} — what's on your mind in ${profile.city}?`
+                  : `${profile.city}, ${profile.name.split(" ")[0]}?`}
               </h2>
               <p className="text-sm text-stoneMuted mt-1.5 max-w-md mx-auto">
-                Ask in English or Hinglish. Every dish is filtered by SafeCart and confirmed with
-                ConfirmLock before ordering.
+                Ask in English or Hinglish, plan multi-diner meals, or tap a Smart Combo mode below.
+                SafeCart filters every dish and ConfirmLock protects every order.
               </p>
+            </div>
+
+            {/* Smart Combo Builder Mode Chips (Progressive Disclosure) */}
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              {SMART_COMBO_CHIPS.map((chip) => (
+                <button
+                  key={chip.id}
+                  type="button"
+                  disabled={comboLoadingMode !== null || streaming}
+                  onClick={() => handleQuickComboMode(chip.id, chip.label)}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-surface hover:bg-accent hover:text-white border border-borderWarm text-xs font-semibold text-charcoal shadow-sm transition disabled:opacity-50"
+                >
+                  <Zap className="w-3 h-3 text-accent group-hover:text-white" />
+                  {comboLoadingMode === chip.id ? "Solving..." : chip.label}
+                </button>
+              ))}
             </div>
 
             {/* Personalized "Your Usual" Quick-Reorder Strip (strictly SafeCart-validated) */}
@@ -691,6 +899,31 @@ export function ChatWorkspace({
                     </div>
                   )}
 
+                  {/* Interactive Meal Plan Cards (Genie Optimizer & Smart Combo Builder) */}
+                  {msg.meal_plans && msg.meal_plans.length > 0 && (
+                    <div className="w-full max-w-2xl space-y-2.5">
+                      {msg.meal_plans.map((plan) => (
+                        <MealPlanCard
+                          key={plan.plan_id}
+                          plan={plan}
+                          applying={applyingPlanId === plan.plan_id}
+                          onApply={(items) => handleApplyMealPlan(plan.plan_id, items)}
+                        />
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Interactive Genie What-If Counterfactual Alternatives Card */}
+                  {msg.what_if && msg.what_if.options && msg.what_if.options.length > 0 && (
+                    <div className="w-full max-w-2xl">
+                      <WhatIfCard
+                        whatIf={msg.what_if}
+                        busyId={whatIfBusyId}
+                        onAuthorizeOption={handleAuthorizeWhatIf}
+                      />
+                    </div>
+                  )}
+
                   {/* Inline ConfirmLock Order Preview Card */}
                   {msg.preview && (
                     <div className="w-full max-w-lg">
@@ -733,7 +966,18 @@ export function ChatWorkspace({
           </div>
         )}
         {voiceNote && (
-          <div className="max-w-3xl mx-auto mb-2 text-[11px] text-stoneMuted px-1">{voiceNote}</div>
+          <div className="max-w-3xl mx-auto mb-2 flex items-center justify-between gap-2 text-[11px] text-stoneMuted px-1">
+            <span>{voiceNote}</span>
+            {listening && (
+              <button
+                type="button"
+                onClick={cancelVoiceInput}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-50 border border-red-200 text-red-700 font-semibold"
+              >
+                <X className="w-3 h-3" /> Cancel recording
+              </button>
+            )}
+          </div>
         )}
         <form
           onSubmit={(e) => {
@@ -744,11 +988,19 @@ export function ChatWorkspace({
         >
           <button
             type="button"
+            onClick={() => setVoiceLang((l) => (l === "en-IN" ? "hi-IN" : "en-IN"))}
+            title="Switch voice recognition language (English / Hindi)"
+            className="hidden sm:inline-flex px-2 py-2.5 rounded-xl border border-borderWarm bg-ivory text-[11px] font-bold text-stoneMuted hover:text-charcoal shrink-0"
+          >
+            {voiceLang === "hi-IN" ? "HI" : "EN"}
+          </button>
+          <button
+            type="button"
             onClick={toggleVoiceInput}
             aria-label={listening ? "Stop voice input" : "Start voice input"}
-            className={`p-2.5 rounded-xl border transition shrink-0 ${
+            className={`p-2.5 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border transition shrink-0 ${
               listening
-                ? "bg-red-50 border-red-300 text-red-600"
+                ? "bg-red-50 border-red-300 text-red-600 animate-pulse"
                 : "bg-ivory border-borderWarm text-stoneMuted hover:text-charcoal"
             }`}
           >

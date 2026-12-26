@@ -1,10 +1,18 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Twiggy Genie — AI Food Concierge",
+  title: "Twiggy Genie V2.0 — Agentic Food Concierge",
   description:
-    "Order food naturally in English or Hinglish with deterministic allergy, diet, budget, and confirmation guardrails over MCP.",
+    "Constraint-aware Indian food concierge over MCP with deterministic SafeCart, Meal Optimizer, What-If reasoning, and ConfirmLock.",
+  manifest: "/manifest.webmanifest",
+  icons: { icon: "/icon-192.svg", apple: "/icon-192.svg" },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#EA580C",
+  width: "device-width",
+  initialScale: 1,
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

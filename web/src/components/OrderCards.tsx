@@ -5,16 +5,28 @@ import {
   AlertTriangle,
   Award,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Flame,
+  Minus,
   Plus,
   RotateCcw,
   ShieldCheck,
+  Sparkles,
   Star,
+  UtensilsCrossed,
   XCircle,
   Zap,
 } from "lucide-react";
-import type { DishCard, OrderPreviewPayload, OrderView } from "@/lib/types";
+import type {
+  DishCard,
+  MealPlan,
+  OrderPreviewPayload,
+  OrderView,
+  WhatIfOption,
+  WhatIfPayload,
+} from "@/lib/types";
 
 export function DishRecommendationCard({
   dish,
@@ -381,6 +393,200 @@ export function OrderPreviewCard({
   );
 }
 
+export function MealPlanCard({
+  plan,
+  onApply,
+  applying,
+}: {
+  plan: MealPlan;
+  onApply: (items: Array<{ dish_id: string; quantity: number }>) => void;
+  applying: boolean;
+}) {
+  const [quantities, setQuantities] = useState<Record<string, number>>(() => {
+    const init: Record<string, number> = {};
+    for (const it of plan.items) init[it.dish_id] = it.quantity;
+    return init;
+  });
+
+  const activeItems = plan.items
+    .map((it) => ({ ...it, quantity: quantities[it.dish_id] ?? it.quantity }))
+    .filter((it) => it.quantity > 0);
+  const currentTotal = activeItems.reduce((sum, it) => sum + it.unit_price * it.quantity, 0);
+
+  return (
+    <div className="bg-surface border border-orange-200 rounded-2xl p-4 shadow-sm space-y-3 animate-fade-in-up">
+      <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-borderWarm">
+        <div>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-accent-soft text-accent text-[10px] font-bold uppercase tracking-wide">
+              <UtensilsCrossed className="w-3 h-3" /> {plan.mode_label}
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-sand text-charcoal text-[10px] font-semibold">
+              {plan.diners_count} diner{plan.diners_count === 1 ? "" : "s"}
+            </span>
+          </div>
+          <h4 className="font-display font-bold text-sm text-charcoal mt-1">
+            {plan.restaurant.name}
+          </h4>
+          <p className="text-[11px] text-stoneMuted">
+            {plan.restaurant.cuisine} · ★ {plan.restaurant.rating.toFixed(1)} · ~{plan.eta_minutes} min simulated ETA
+          </p>
+        </div>
+        <div className="text-right shrink-0">
+          <div className="font-display font-bold text-base text-charcoal">₹{currentTotal}</div>
+          <div className="text-[10px] text-emerald-700 font-medium">
+            Limit ₹{plan.budget_limit}
+          </div>
+        </div>
+      </div>
+
+      <p className="text-xs text-charcoal/90 leading-snug">{plan.reason}</p>
+
+      <div className="space-y-1.5">
+        {plan.items.map((it) => {
+          const q = quantities[it.dish_id] ?? it.quantity;
+          return (
+            <div
+              key={it.dish_id}
+              className="rounded-xl border border-borderWarm bg-ivory/70 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+            >
+              <div className="min-w-0">
+                <div className="font-semibold text-charcoal flex items-center gap-1.5 flex-wrap">
+                  <span>{it.name}</span>
+                  <span className="text-[9px] uppercase px-1.5 py-0.5 rounded bg-sand text-stoneMuted font-semibold">
+                    {it.course}
+                  </span>
+                  {plan.diners_count > 1 && (
+                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-medium">
+                      {it.is_shared ? "Shared" : it.assigned_to}
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-stoneMuted">
+                  ₹{it.unit_price} each · Spice {it.spice_level}/5
+                  {it.allergens.length > 0 ? ` · Contains: ${it.allergens.join(", ")}` : ""}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="inline-flex items-center rounded-lg border border-borderWarm bg-surface">
+                  <button
+                    type="button"
+                    aria-label={`Decrease ${it.name}`}
+                    onClick={() =>
+                      setQuantities((prev) => ({
+                        ...prev,
+                        [it.dish_id]: Math.max(0, (prev[it.dish_id] ?? it.quantity) - 1),
+                      }))
+                    }
+                    className="p-1 hover:bg-sand rounded-l-lg"
+                  >
+                    <Minus className="w-3 h-3" />
+                  </button>
+                  <span className="px-2 text-xs font-semibold">{q}</span>
+                  <button
+                    type="button"
+                    aria-label={`Increase ${it.name}`}
+                    onClick={() =>
+                      setQuantities((prev) => ({
+                        ...prev,
+                        [it.dish_id]: Math.min(10, (prev[it.dish_id] ?? it.quantity) + 1),
+                      }))
+                    }
+                    className="p-1 hover:bg-sand rounded-r-lg"
+                  >
+                    <Plus className="w-3 h-3" />
+                  </button>
+                </div>
+                <span className="font-bold text-charcoal w-12 text-right">₹{it.unit_price * q}</span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="flex flex-wrap gap-1.5 text-[10px]">
+        {plan.constraints_satisfied.map((c, idx) => (
+          <span
+            key={idx}
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-medium"
+          >
+            <ShieldCheck className="w-3 h-3" /> {c}
+          </span>
+        ))}
+      </div>
+
+      <button
+        type="button"
+        disabled={applying || activeItems.length === 0}
+        onClick={() =>
+          onApply(activeItems.map((it) => ({ dish_id: it.dish_id, quantity: it.quantity })))
+        }
+        className="w-full py-2.5 px-4 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-40 text-white font-semibold text-xs transition shadow-sm"
+      >
+        {applying
+          ? "Validating & Applying to Cart..."
+          : `Apply Plan to Cart · ₹${currentTotal} (${activeItems.reduce((s, i) => s + i.quantity, 0)} items)`}
+      </button>
+    </div>
+  );
+}
+
+export function WhatIfCard({
+  whatIf,
+  onAuthorizeOption,
+  busyId,
+}: {
+  whatIf: WhatIfPayload;
+  onAuthorizeOption: (opt: WhatIfOption) => void;
+  busyId: string | null;
+}) {
+  if (!whatIf?.options?.length) return null;
+  return (
+    <div className="bg-amber-50/60 border border-amber-300 rounded-2xl p-4 shadow-sm space-y-3 animate-fade-in-up">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Sparkles className="w-4 h-4 text-accent shrink-0" />
+          <div>
+            <h4 className="font-display font-bold text-sm text-charcoal">
+              Genie What-If Alternatives
+            </h4>
+            <p className="text-[11px] text-stoneMuted">
+              Smallest relaxable adjustments — your diet &amp; allergy rules remain strictly enforced.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        {whatIf.options.slice(0, 3).map((opt) => (
+          <div
+            key={opt.id}
+            className="rounded-xl border border-amber-200 bg-surface p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+          >
+            <div className="min-w-0 space-y-0.5">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900">
+                  {opt.delta_label}
+                </span>
+                <span className="text-xs font-bold text-charcoal">{opt.title}</span>
+              </div>
+              <p className="text-[11px] text-stoneMuted leading-snug">{opt.explanation}</p>
+            </div>
+            <button
+              type="button"
+              disabled={busyId === opt.id}
+              onClick={() => onAuthorizeOption(opt)}
+              className="px-3 py-2 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-50 text-white font-semibold text-xs shrink-0 transition"
+            >
+              {busyId === opt.id ? "Applying..." : opt.action.label}
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function LiveOrderInlineCard({
   order,
   onCancel,
@@ -394,6 +600,10 @@ export function LiveOrderInlineCard({
   onReorder?: (order: OrderView) => void;
   reordering?: boolean;
 }) {
+  const [receiptOpen, setReceiptOpen] = useState(false);
+  const receipt = order.decision_receipt as Record<string, Record<string, unknown>> | undefined;
+  const hasReceipt = Boolean(receipt && Object.keys(receipt).length > 0);
+
   return (
     <div className="rounded-2xl border border-emerald-300 bg-surface p-4 shadow-sm animate-fade-in-up">
       <div className="flex items-center justify-between gap-2 mb-2">
@@ -473,6 +683,82 @@ export function LiveOrderInlineCard({
           )}
         </div>
       </div>
+
+      {/* Collapsible Evidence-Backed Order Decision Receipt */}
+      {hasReceipt && receipt && (
+        <div className="mt-2.5 pt-2 border-t border-borderWarm/70">
+          <button
+            type="button"
+            onClick={() => setReceiptOpen((o) => !o)}
+            className="w-full flex items-center justify-between text-[11px] font-semibold text-charcoal hover:text-accent transition"
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+              Order Decision Receipt (Server-Verified Checks)
+            </span>
+            {receiptOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+          </button>
+          {receiptOpen && (
+            <div className="mt-2 rounded-xl bg-ivory border border-borderWarm p-2.5 space-y-1.5 text-[11px] text-charcoal">
+              {[
+                {
+                  label: "Profile & City",
+                  ok: Boolean(receipt.user_profile_check?.passed),
+                  detail: `${String(receipt.user_profile_check?.city || "")} (profile v${String(receipt.user_profile_check?.profile_version || receipt.user_profile_check?.host_profile_version || 1)})`,
+                },
+                {
+                  label: "Dietary Compatibility",
+                  ok: Boolean(receipt.dietary_check?.passed),
+                  detail: String(receipt.dietary_check?.effective_diet || receipt.dietary_check?.mode || "verified"),
+                },
+                {
+                  label: "Declared Allergens",
+                  ok: Boolean(receipt.allergen_check?.passed),
+                  detail: Array.isArray(receipt.allergen_check?.excluded_allergens) &&
+                    (receipt.allergen_check?.excluded_allergens as string[]).length > 0
+                    ? `Excluded: ${(receipt.allergen_check?.excluded_allergens as string[]).join(", ")}`
+                    : "No conflicting declared allergens",
+                },
+                {
+                  label: "Server Budget Validation",
+                  ok: Boolean(receipt.budget_check?.passed),
+                  detail: `₹${String(receipt.budget_check?.server_total_inr ?? order.total_amount)} ≤ ₹${String(receipt.budget_check?.effective_budget_inr ?? "—")}`,
+                },
+                {
+                  label: "Restaurant Availability",
+                  ok: Boolean(receipt.availability_check?.passed),
+                  detail: `${String(receipt.availability_check?.restaurant_name || order.restaurant_name)} (open)`,
+                },
+                {
+                  label: "Cart Snapshot & ConfirmLock",
+                  ok: Boolean(receipt.confirmation_check?.passed),
+                  detail: `Single-use ${String(receipt.confirmation_check?.confirmation_id_prefix || "")}... · hash ${String(receipt.cart_snapshot_check?.snapshot_hash_prefix || "")}`,
+                },
+                {
+                  label: "High-Value Protection",
+                  ok: true,
+                  detail: receipt.high_value_check?.required
+                    ? `Required (>₹${String(receipt.high_value_check?.threshold_inr || 2000)}) · Acknowledged: ${String(receipt.high_value_check?.acknowledged)}`
+                    : `Standard order (≤ ₹${String(receipt.high_value_check?.threshold_inr || 2000)})`,
+                },
+              ].map((row) => (
+                <div key={row.label} className="flex items-start justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 font-medium text-charcoal">
+                    {row.ok ? (
+                      <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                    ) : (
+                      <XCircle className="w-3 h-3 text-red-600 shrink-0" />
+                    )}
+                    {row.label}
+                  </span>
+                  <span className="text-stoneMuted text-right">{row.detail}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       <p className="mt-1.5 text-[10px] text-stoneMuted">{order.simulation_note}</p>
     </div>
   );

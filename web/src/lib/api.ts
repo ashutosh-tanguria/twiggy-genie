@@ -1,12 +1,24 @@
 import type {
   AuthResponse,
   CartView,
+  GroupSessionView,
+  MealPlan,
+  NearbyRestaurant,
   OrderPreviewPayload,
   OrderView,
   Profile,
   SafetyDemoResult,
   UserPreferences,
+  WhatIfPayload,
 } from "./types";
+
+function newIdempotencyKey(prefix: string): string {
+  const rand =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+  return `${prefix}_${rand}`;
+}
 
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") || "http://localhost:8000";
@@ -81,18 +93,67 @@ export const api = {
   clearPreferences: () =>
     apiFetch<UserPreferences>("/api/profile/preferences/clear", { method: "POST" }),
 
+  togglePreferences: (enabled: boolean) =>
+    apiFetch<UserPreferences>("/api/profile/preferences/toggle", {
+      method: "POST",
+      body: JSON.stringify({ enabled }),
+    }),
+
+  getMeta: () =>
+    apiFetch<{
+      version: string;
+      cities: string[];
+      city_neighborhoods: Record<string, Array<{ label: string; lat: number; lng: number }>>;
+      combo_modes: Record<string, { label: string; tagline: string }>;
+      meal_context: { period: string; greeting: string; suggested_prompt: string; preferred_cuisines: string[] };
+    }>("/api/meta"),
+
+  getNearbyRestaurants: (limit = 6) =>
+    apiFetch<{
+      ok: boolean;
+      city: string;
+      delivery_address: string;
+      count: number;
+      restaurants: NearbyRestaurant[];
+      eta_disclaimer: string;
+    }>(`/api/restaurants/nearby?limit=${limit}`),
+
+  searchRestaurants: (params: { query?: string; limit?: number } = {}) => {
+    const q = new URLSearchParams();
+    if (params.query) q.set("query", params.query);
+    if (params.limit) q.set("limit", String(params.limit));
+    return apiFetch<{
+      ok: boolean;
+      restaurants: Array<{
+        restaurant_id: string;
+        name: string;
+        cuisine: string;
+        matching_dishes: Array<{ dish_id: string; name: string; price: number; veg_type: string }>;
+      }>;
+    }>(`/api/restaurants?${q.toString()}`);
+  },
+
   getCart: () => apiFetch<CartView>("/api/cart"),
 
   addToCart: (dish_id: string, quantity = 1) =>
     apiFetch<CartView & { code?: string; message?: string }>("/api/cart/items", {
       method: "POST",
+      headers: { "Idempotency-Key": newIdempotencyKey("add") },
       body: JSON.stringify({ dish_id, quantity }),
     }),
 
   updateCartItem: (dish_id: string, quantity: number) =>
     apiFetch<CartView & { code?: string; message?: string }>("/api/cart/items", {
       method: "PATCH",
+      headers: { "Idempotency-Key": newIdempotencyKey("upd") },
       body: JSON.stringify({ dish_id, quantity }),
+    }),
+
+  applyMealPlan: (items: Array<{ dish_id: string; quantity: number }>, replace_existing = true) =>
+    apiFetch<CartView & { code?: string; message?: string }>("/api/cart/apply-plan", {
+      method: "POST",
+      headers: { "Idempotency-Key": newIdempotencyKey("plan") },
+      body: JSON.stringify({ items, replace_existing }),
     }),
 
   removeFromCart: (dish_id: string) =>
@@ -102,6 +163,33 @@ export const api = {
 
   setOrderBudget: (max_budget: number) =>
     apiFetch<CartView>("/api/cart/budget", { method: "POST", body: JSON.stringify({ max_budget }) }),
+
+  setOrderEta: (max_eta_minutes: number | null) =>
+    apiFetch<CartView>("/api/cart/eta", {
+      method: "POST",
+      body: JSON.stringify({ max_eta_minutes }),
+    }),
+
+  optimizeMealPlan: (payload: {
+    mode?: string;
+    budget?: number | null;
+    diners_count?: number;
+    cuisine?: string | null;
+    include_starter?: boolean;
+    include_dessert?: boolean;
+    shared_dishes?: boolean;
+  }) =>
+    apiFetch<{
+      ok: boolean;
+      mode: string;
+      mode_label: string;
+      city: string;
+      diners_count: number;
+      budget_limit: number;
+      plans: MealPlan[];
+      what_if: WhatIfPayload | null;
+      allergen_note: string;
+    }>("/api/optimizer/meal-plan", { method: "POST", body: JSON.stringify(payload) }),
 
   resetTempRestrictions: () =>
     apiFetch<CartView>("/api/cart/reset-restrictions", { method: "POST" }),
@@ -124,7 +212,11 @@ export const api = {
       requires_second_confirmation?: boolean;
       total_amount?: number;
       order?: OrderView;
-    }>("/api/orders/approve", { method: "POST", body: JSON.stringify(payload) }),
+    }>("/api/orders/approve", {
+      method: "POST",
+      headers: { "Idempotency-Key": newIdempotencyKey("approve") },
+      body: JSON.stringify(payload),
+    }),
 
   listOrders: () => apiFetch<{ ok: boolean; orders: OrderView[] }>("/api/orders"),
 
@@ -137,8 +229,103 @@ export const api = {
       { method: "POST" }
     ),
 
-  runSafetyDemo: (demoType: "allergy" | "injection" | "high_value" | "no_confirmation") =>
-    apiFetch<SafetyDemoResult>(`/api/safety-demos/${demoType}`, { method: "POST" }),
+  runSafetyDemo: (
+    demoType:
+      | "allergy"
+      | "injection"
+      | "high_value"
+      | "no_confirmation"
+      | "diet_conflict"
+      | "stale_confirmation"
+      | "duplicate_order"
+      | "cross_user_access"
+  ) => apiFetch<SafetyDemoResult>(`/api/safety-demos/${demoType}`, { method: "POST" }),
+
+  mintMcpToken: (ttlMinutes = 1440) =>
+    apiFetch<{
+      ok: boolean;
+      token: string;
+      token_masked: string;
+      jti: string;
+      expires_in_seconds: number;
+      expires_at: string;
+      mcp_endpoint_path: string;
+      tools: string[];
+      ui_resources: string[];
+    }>(`/api/mcp/tokens?ttl_minutes=${ttlMinutes}`, { method: "POST" }),
+
+  revokeMcpToken: (token: string) =>
+    apiFetch<{ ok: boolean; message: string }>("/api/mcp/tokens/revoke", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
+
+  testMcpConnection: () =>
+    apiFetch<{
+      ok: boolean;
+      transport: string;
+      endpoint_path: string;
+      tool_count: number;
+      tools: string[];
+      mcp_app_resource_count: number;
+      mcp_app_resources: string[];
+      authenticated_cart_probe: { ok: boolean; item_count: number; city?: string };
+    }>("/api/mcp/test-connection", { method: "POST" }),
+
+  createGroup: (payload: { title: string; budget_cap: number; restaurant_id?: string | null }) =>
+    apiFetch<GroupSessionView>("/api/groups", { method: "POST", body: JSON.stringify(payload) }),
+
+  listGroups: () => apiFetch<{ ok: boolean; groups: GroupSessionView[] }>("/api/groups"),
+
+  getGroup: (sessionId: string) =>
+    apiFetch<GroupSessionView>(`/api/groups/${encodeURIComponent(sessionId)}`),
+
+  joinGroup: (inviteCode: string) =>
+    apiFetch<GroupSessionView>(`/api/groups/join/${encodeURIComponent(inviteCode)}`, {
+      method: "POST",
+    }),
+
+  revokeGroupInvite: (sessionId: string) =>
+    apiFetch<GroupSessionView>(`/api/groups/${encodeURIComponent(sessionId)}/revoke-invite`, {
+      method: "POST",
+    }),
+
+  addGroupItem: (
+    sessionId: string,
+    payload: { dish_id: string; quantity: number; is_shared: boolean }
+  ) =>
+    apiFetch<GroupSessionView>(`/api/groups/${encodeURIComponent(sessionId)}/items`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  removeGroupItem: (sessionId: string, itemId: number) =>
+    apiFetch<GroupSessionView>(`/api/groups/${encodeURIComponent(sessionId)}/items/${itemId}`, {
+      method: "DELETE",
+    }),
+
+  previewGroup: (sessionId: string) =>
+    apiFetch<{
+      ok: boolean;
+      code?: string;
+      message?: string;
+      confirmation_id?: string;
+      requires_high_value_ack?: boolean;
+      preview?: Record<string, unknown>;
+    }>(`/api/groups/${encodeURIComponent(sessionId)}/preview`, { method: "POST" }),
+
+  approveGroup: (sessionId: string, confirmationId: string) =>
+    apiFetch<{
+      ok: boolean;
+      code?: string;
+      message?: string;
+      requires_second_confirmation?: boolean;
+      total_amount?: number;
+      order?: OrderView;
+    }>(`/api/groups/${encodeURIComponent(sessionId)}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ confirmation_id: confirmationId }),
+    }),
 
   listConversations: () =>
     apiFetch<{
@@ -174,7 +361,7 @@ export interface StreamCallbacks {
 }
 
 export async function streamChat(
-  payload: { message: string; conversation_id?: string | null },
+  payload: { message: string; conversation_id?: string | null; recommendation_mode?: string | null },
   callbacks: StreamCallbacks,
   signal?: AbortSignal
 ): Promise<void> {

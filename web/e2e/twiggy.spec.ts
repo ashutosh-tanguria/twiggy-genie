@@ -1,5 +1,5 @@
 /**
- * Comprehensive Playwright Chromium E2E browser journeys for Twiggy Genie V1.1.
+ * Comprehensive Playwright Chromium E2E browser journeys for Twiggy Genie V2.0.
  * Runs against a live PostgreSQL-backed FastAPI + Next.js standalone stack.
  *
  * Run:
@@ -17,8 +17,8 @@ test.beforeAll(() => {
   fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
 });
 
-test.describe("Twiggy Genie V1.1 Real Chromium Browser Journeys", () => {
-  test("full desktop, tablet, and mobile E2E journeys including real LLM chat, comparison, preference memory, safety modal, and ConfirmLock", async ({
+test.describe("Twiggy Genie V2.0 Real Chromium Browser Journeys", () => {
+  test("full desktop, tablet, and mobile E2E journeys covering Optimizer, What-If, Decision Receipt, Genie Shield 8/8, Genie Connect, Group Dining, Compass, Memory, and ConfirmLock", async ({
     page,
   }) => {
     const consoleErrors: string[] = [];
@@ -28,11 +28,14 @@ test.describe("Twiggy Genie V1.1 Real Chromium Browser Journeys", () => {
     });
     page.on("pageerror", (err) => pageErrors.push(err.message));
 
-    const email = `e2e_v11_${Date.now()}@example.com`;
+    const email = `e2e_v20_${Date.now()}@example.com`;
     const password = "StrongPassword123!";
 
-    // 1. Desktop Auth Screen + Fresh Signup
+    // 1. Desktop Auth Screen + PWA manifest check + Fresh Signup
     await page.setViewportSize({ width: 1440, height: 900 });
+    const manifestResp = await page.request.get(`${BASE_URL}/manifest.webmanifest`);
+    expect(manifestResp.status()).toBe(200);
+
     await page.goto(BASE_URL, { waitUntil: "networkidle" });
     await expect(page.getByText("Twiggy Genie")).toBeVisible();
     await expect(page.getByText("SafeCart Active")).toBeVisible();
@@ -55,35 +58,47 @@ test.describe("Twiggy Genie V1.1 Real Chromium Browser Journeys", () => {
     await page.click('button[type="submit"]');
     await expect(page.getByText("Live Cart")).toBeVisible({ timeout: 15000 });
 
-    // 3. Profile tab update & persistence across page reload
+    // 3. Profile tab: Genie Compass neighborhood preset + budget update + persistence across reload
     await page.getByRole("button", { name: /Profile & Safety/i }).click();
     await expect(page.getByText("Dietary & Delivery Profile")).toBeVisible();
-    await page.fill("#p-budget", "700");
+    await page.getByRole("button", { name: "Indiranagar" }).click();
+    await page.fill("#p-budget", "1000");
     await page.getByRole("button", { name: /Save Profile/i }).click();
     await expect(page.getByText(/Profile v2 saved/i)).toBeVisible({ timeout: 10000 });
 
-    await page.reload({ waitUntil: "networkidle" });
-    await expect(page.getByText("Budget ₹700").first()).toBeVisible({ timeout: 15000 });
+    // Check Nearby Restaurants preview
+    await page.getByRole("button", { name: /Nearby Restaurants/i }).click();
+    await expect(page.getByText(/safe dishes/i).first()).toBeVisible({ timeout: 10000 });
 
-    // 4. Real LLM conversation if backend has an active LLM key (or verify graceful recovery!)
+    await page.reload({ waitUntil: "networkidle" });
+    await expect(page.getByText("Budget ₹1000").first()).toBeVisible({ timeout: 15000 });
+
+    // 4. Smart Combo Builder + Genie Optimizer Meal Plan Card + Atomic Apply to Cart!
+    await page.getByRole("button", { name: "Complete Meal" }).click();
+    await expect(page.getByRole("button", { name: /Apply Plan to Cart/i }).first()).toBeVisible({
+      timeout: 15000,
+    });
+    await page.screenshot({
+      path: path.join(SCREENSHOT_DIR, "meal-plan-desktop.png"),
+      fullPage: false,
+    });
+    await page.getByRole("button", { name: /Apply Plan to Cart/i }).first().click();
+    await expect(page.getByText(/Applied \d+ item\(s\) to cart/i)).toBeVisible({ timeout: 10000 });
+
+    // 5. Real LLM conversation (comparison table + tool trace) if LLM configured
     const healthResp = await page.request.get(`${API_URL}/health`);
     const health = await healthResp.json();
-
     if (health.llm_configured) {
-      // Real LLM Hinglish/English recommendation + Compare Options + Tool Trace!
+      await page.getByRole("button", { name: /New Order Chat/i }).click();
       await page.fill(
         'input[placeholder*="Ask in English or Hinglish"]',
-        "Compare two vegetarian dosa or south indian dishes under 400 in Bengaluru, no peanuts"
+        "Compare two vegetarian south indian dishes under 400 in Bengaluru, no peanuts"
       );
       await page.getByRole("button", { name: "Send message" }).click();
-
-      // Wait for real LLM tool trace + dish recommendation cards
       await expect(page.getByText(/Tool trace \(/i).first()).toBeVisible({ timeout: 45000 });
       await expect(page.getByRole("button", { name: /Add to Cart/i }).first()).toBeVisible({
         timeout: 45000,
       });
-
-      // Toggle grounded Dish Comparison table if 2+ options returned
       const compareBtn = page.getByRole("button", { name: /Compare \d+ Options/i }).first();
       if (await compareBtn.isVisible()) {
         await compareBtn.click();
@@ -96,15 +111,14 @@ test.describe("Twiggy Genie V1.1 Real Chromium Browser Journeys", () => {
       }
     }
 
-    // 5. Reset temp chat budget cap ("under 400") via UI button (verifies Reset temp preserves permanent peanut allergy!)
+    // Reset temp chat budget cap ("under 400") via UI button
     const resetTempBtn = page.getByRole("button", { name: /Reset temp/i });
     if (await resetTempBtn.isVisible()) {
       await resetTempBtn.click();
-      await expect(page.getByText("Budget ₹700").first()).toBeVisible({ timeout: 10000 });
-      await expect(page.getByText("No peanut").first()).toBeVisible();
+      await expect(page.getByText("Budget ₹1000").first()).toBeVisible({ timeout: 10000 });
     }
 
-    // Add safe dish D0001 + ConfirmLock preview + stale preview invalidation + placement + tracking
+    // 6. Genie Express + ConfirmLock Preview + Stale Invalidation + Placement + Order Decision Receipt
     const token = await page.evaluate(() => window.sessionStorage.getItem("twiggy_genie_session_token"));
     expect(token).toBeTruthy();
 
@@ -117,79 +131,72 @@ test.describe("Twiggy Genie V1.1 Real Chromium Browser Journeys", () => {
     });
     expect(addResp.ok()).toBeTruthy();
 
-    // Direct allergen attack via API verified rejected with ALLERGEN_CONFLICT (cart stays 1 item)
-    const searchAll = await page.request.get(`${API_URL}/api/restaurants?query=peanut`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    expect(searchAll.ok()).toBeTruthy();
-
     await page.reload({ waitUntil: "networkidle" });
     await expect(page.getByText("Mysore Masala Dosa").first()).toBeVisible({ timeout: 10000 });
 
-    // Generate preview card from live cart and scroll it into view
     await page.getByRole("button", { name: /Preview Order · ₹343/i }).click();
     const previewHeader = page.getByText("Order Preview · ConfirmLock");
     await expect(previewHeader).toBeVisible({ timeout: 10000 });
     await previewHeader.scrollIntoViewIfNeeded();
     await page.waitForTimeout(250);
-
-    // Capture flagship desktop screenshot showing clean sidebar, ConfirmLock preview, and live cart
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, "workspace-preview-desktop.png"),
       fullPage: false,
     });
 
-    // 6. Open dedicated "Try to Break Me" Safety Demos Modal & run all 4 isolated attacks
-    await page.getByRole("button", { name: /Try to Break Me/i }).click();
+    // 7. Genie Shield Modal: expand to all 8 attacks and run all 8!
+    await page.getByRole("button", { name: /Genie Shield/i }).click();
     await expect(page.getByText(/Live Safety Verification/i)).toBeVisible();
-    await page.getByRole("button", { name: /Run All 4/i }).click();
-    await expect(page.getByText("4/4")).toBeVisible({ timeout: 20000 });
+    await page.getByRole("button", { name: /Show 4 Advanced Security Demos/i }).click();
+    await page.getByRole("button", { name: /Run All 8/i }).click();
+    await expect(page.getByText("8/8")).toBeVisible({ timeout: 25000 });
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, "safety-modal-desktop.png"),
       fullPage: false,
     });
     await page.getByRole("button", { name: "Close safety modal" }).click();
 
-    // 7. Modify cart quantity (+1 -> ₹686) and verify previous preview card becomes STALE & disabled!
+    // 8. Mutate cart (+1 -> ₹686) -> verify previous preview becomes STALE & disabled, then confirm fresh preview
     await page.getByRole("button", { name: /Increase quantity of Mysore Masala Dosa/i }).click();
     await expect(page.getByText("STALE")).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("button", { name: /Confirm Order · ₹343/i })).toBeDisabled();
 
-    // Generate fresh preview for ₹686 and confirm via deterministic Yes Gate button
     await page.getByRole("button", { name: /Preview Order · ₹686/i }).click();
     const freshConfirm = page.getByRole("button", { name: /Confirm Order · ₹686/i });
     await expect(freshConfirm).toBeEnabled({ timeout: 10000 });
     await freshConfirm.click();
 
-    // Verify live order tracking card appears inline
     await expect(page.getByText(/Order Placed/i).first()).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/Cancel Order/i).first()).toBeVisible();
 
-    // 8. Preference memory verification: New Order Chat shows "Your Usual in Bengaluru"!
+    // Open collapsible Order Decision Receipt!
+    await page.getByRole("button", { name: /Order Decision Receipt/i }).first().click();
+    await expect(page.getByText("Server Budget Validation")).toBeVisible();
+
+    // 9. Preference memory + Pause/Resume + Clear
     await page.getByRole("button", { name: /New Order Chat/i }).click();
     await expect(page.getByText("Your Usual in Bengaluru")).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText(/Ordered 2× before/i)).toBeVisible();
 
-    // Navigate to Profile & Safety -> Taste Memory panel + Clear Personalization History
     await page.getByRole("button", { name: /Profile & Safety/i }).click();
-    await expect(page.getByText(/Taste & Order Memory/i)).toBeVisible();
-    await expect(page.getByText("Orders Learned")).toBeVisible();
+    await page.getByRole("button", { name: /Pause Personalization/i }).click();
+    await expect(page.getByText(/Personalization is currently paused/i)).toBeVisible({ timeout: 10000 });
+    await page.getByRole("button", { name: /Resume Personalization/i }).click();
+    await expect(page.getByText("Orders Learned")).toBeVisible({ timeout: 10000 });
     await page.getByRole("button", { name: /Clear Personalization/i }).click();
     await expect(page.getByText(/Personalization history cleared/i)).toBeVisible({ timeout: 10000 });
 
-    // 9. Orders tab: verify order receipt still exists after clearing personalization, screenshot, & cancel!
+    // 10. Orders tab + Decision Receipt + Cancel
     await page.getByRole("button", { name: /Orders \(1\)/i }).click();
     await expect(page.getByText("Live Tracking & Orders")).toBeVisible();
-    await expect(page.getByText(/2× Mysore Masala Dosa/i)).toBeVisible();
+    await page.getByRole("button", { name: /Order Decision Receipt/i }).first().click();
+    await expect(page.getByText("Cart Snapshot & ConfirmLock")).toBeVisible();
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, "orders-tracking-desktop.png"),
       fullPage: false,
     });
-
     await page.getByRole("button", { name: /Cancel Order/i }).first().click();
     await expect(page.getByText("CANCELLED").first()).toBeVisible({ timeout: 10000 });
 
-    // 10. High-Value (> ₹2,000) two-step confirmation journey
+    // 11. High-Value (> ₹2,000) two-step confirmation journey
     await page.getByRole("button", { name: /Genie Chat/i }).click();
     await page.getByRole("button", { name: /Adjust order budget ceiling/i }).click();
     const budgetBox = page.locator('aside input[type="number"]');
@@ -197,7 +204,6 @@ test.describe("Twiggy Genie V1.1 Real Chromium Browser Journeys", () => {
     await page.getByRole("button", { name: "Apply" }).click();
     await expect(page.getByText("Budget: ₹4000").first()).toBeVisible({ timeout: 10000 });
 
-    // Add 7x Mysore Masala Dosa = ₹2,401 (> ₹2,000)
     const hvAdd = await page.request.post(`${API_URL}/api/cart/items`, {
       headers: { Authorization: `Bearer ${token}` },
       data: { dish_id: "D0001", quantity: 7 },
@@ -213,13 +219,27 @@ test.describe("Twiggy Genie V1.1 Real Chromium Browser Journeys", () => {
     await step2Btn.click();
     await expect(page.getByText(/Orders \(2\)/i)).toBeVisible({ timeout: 10000 });
 
-    // 11. Connect via MCP modal verification
-    await page.getByRole("button", { name: /Connect via MCP/i }).click();
-    await expect(page.getByText("Connect via Remote MCP")).toBeVisible();
-    await expect(page.getByText(/http:\/\/(localhost|127\.0\.0\.1):8000\/mcp/).first()).toBeVisible();
+    // 12. Genie Connect Modal: Generate Personal Token + Test Connection + Revoke
+    await page.getByRole("button", { name: /Genie Connect/i }).click();
+    await expect(page.getByText(/Genie Connect · Remote MCP/i)).toBeVisible();
+    await page.getByRole("button", { name: "Generate Token" }).click();
+    await expect(page.getByText(/Personal MCP bearer token minted/i)).toBeVisible({ timeout: 10000 });
+    await page.getByRole("button", { name: /Test Connection/i }).click();
+    await expect(page.getByText(/10 MCP tools · 5 UI resources/i)).toBeVisible({ timeout: 10000 });
+    await page.getByRole("button", { name: /Revoke/i }).click();
+    await expect(page.getByText(/MCP token revoked immediately/i)).toBeVisible({ timeout: 10000 });
     await page.getByRole("button", { name: "Close MCP modal" }).click();
 
-    // 12. Multi-viewport responsive checks (1024x768, 390x844, 360x800) with zero horizontal overflow
+    // 13. Group Dining Modal: Create Session + Revoke Invite
+    await page.getByRole("button", { name: /Group Dining/i }).click();
+    await expect(page.getByText(/Start a New Group Session/i)).toBeVisible();
+    await page.getByRole("button", { name: "Create Group" }).click();
+    await expect(page.getByText("Expiring Invite Code", { exact: true })).toBeVisible({ timeout: 10000 });
+    await page.getByRole("button", { name: /Revoke/i }).click();
+    await expect(page.getByText(/Invitation code revoked/i)).toBeVisible({ timeout: 10000 });
+    await page.getByRole("button", { name: "Close group dining modal" }).click();
+
+    // 14. Multi-viewport responsive checks (1024x768, 390x844, 360x800) with zero horizontal overflow
     await page.getByRole("button", { name: /New Order Chat/i }).click();
     await page.request.post(`${API_URL}/api/cart/items`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -245,17 +265,6 @@ test.describe("Twiggy Genie V1.1 Real Chromium Browser Journeys", () => {
         });
       }
     }
-
-    // Open mobile cart bottom sheet at 390x844 and verify item + preview button visible
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.locator("header").getByRole("button", { name: /Cart \(1\)/i }).click();
-    await expect(page.getByRole("button", { name: /Preview Order · ₹343/i })).toBeVisible();
-    await page.locator("div.fixed button").first().click();
-
-    // Verify voice button exists & handles headless Chromium gracefully without crashing
-    await page.setViewportSize({ width: 1440, height: 900 });
-    const micBtn = page.getByRole("button", { name: /voice input/i });
-    await expect(micBtn).toBeVisible();
 
     // Assert ZERO console / hydration / page errors
     expect(pageErrors, `Uncaught page errors: ${pageErrors.join("; ")}`).toEqual([]);

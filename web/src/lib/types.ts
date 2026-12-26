@@ -12,6 +12,7 @@ export interface Profile {
   allergens: string[];
   default_budget: number;
   version: number;
+  personalization_enabled?: boolean;
   is_evaluator?: boolean;
 }
 
@@ -161,7 +162,149 @@ export interface OrderView {
     line_total: number;
   }>;
   timeline: OrderTimelineStep[];
+  decision_receipt?: Record<string, unknown>;
   simulation_note: string;
+}
+
+export interface MealPlanItem {
+  dish_id: string;
+  name: string;
+  quantity: number;
+  unit_price: number;
+  line_total: number;
+  course: string;
+  assigned_to: string;
+  is_shared: boolean;
+  veg_type: "veg" | "egg" | "nonveg";
+  jain_friendly: boolean;
+  spice_level: number;
+  allergens: string[];
+  rating: number;
+}
+
+export interface MealPlan {
+  plan_id: string;
+  mode: string;
+  mode_label: string;
+  restaurant: {
+    restaurant_id: string;
+    name: string;
+    cuisine: string;
+    rating: number;
+    city: string;
+    distance_km: number;
+    eta_minutes: number;
+  };
+  diners_count: number;
+  items: MealPlanItem[];
+  item_count: number;
+  total_amount: number;
+  budget_limit: number;
+  budget_remaining: number;
+  eta_minutes: number;
+  distance_km: number;
+  avg_rating: number;
+  courses: string[];
+  reason: string;
+  constraints_satisfied: string[];
+  requires_high_value_ack: boolean;
+  allergen_note: string;
+}
+
+export interface WhatIfAction {
+  type: "set_budget" | "accept_eta_and_add" | "add_dish";
+  label: string;
+  max_budget?: number;
+  max_eta_minutes?: number;
+  dish_id?: string;
+  quantity?: number;
+}
+
+export interface WhatIfOption {
+  id: string;
+  relaxation_type: string;
+  title: string;
+  explanation: string;
+  delta_label: string;
+  new_budget?: number;
+  new_eta_minutes?: number;
+  new_quantity?: number;
+  suggested_cuisine?: string;
+  dishes: DishCard[];
+  action: WhatIfAction;
+  requires_user_authorization: boolean;
+}
+
+export interface WhatIfPayload {
+  ok: boolean;
+  city?: string;
+  options: WhatIfOption[];
+  immutable_safety_rules?: string[];
+  allergen_note?: string;
+}
+
+export interface NearbyRestaurant {
+  restaurant_id: string;
+  name: string;
+  cuisine: string;
+  rating: number;
+  price_band: number;
+  distance_km: number;
+  travel_minutes: number;
+  eta_minutes: number;
+  safe_dish_count: number;
+  min_safe_price: number;
+}
+
+export interface GroupSessionView {
+  ok: boolean;
+  session_id: string;
+  title: string;
+  city: string;
+  status: string;
+  version: number;
+  is_host: boolean;
+  budget_cap: number;
+  restaurant: {
+    restaurant_id: string;
+    name: string;
+    cuisine: string;
+    is_open: boolean;
+  } | null;
+  invite_code: string | null;
+  invite_expires_at: string | null;
+  members: Array<{
+    display_name: string;
+    role: string;
+    is_you: boolean;
+    individual_subtotal: number;
+    estimated_share_with_shared: number;
+  }>;
+  items: Array<{
+    item_id: number;
+    dish_id: string;
+    name: string;
+    unit_price: number;
+    quantity: number;
+    line_total: number;
+    is_shared: boolean;
+    added_by: string;
+    can_remove: boolean;
+    veg_type: string;
+    jain_friendly: boolean;
+  }>;
+  item_count: number;
+  shared_subtotal: number;
+  total_amount: number;
+  budget_remaining: number;
+  eta_minutes: number | null;
+  requires_high_value_ack: boolean;
+  pending_confirmation_id: string | null;
+  order_id: string | null;
+  privacy_note: string;
+  simulation_note: string;
+  code?: string;
+  message?: string;
 }
 
 export interface ToolTraceItem {
@@ -180,8 +323,11 @@ export interface ChatTurnMessage {
   error?: boolean;
   retryPrompt?: string;
   route?: string | null;
+  express_fast_path?: boolean;
   tool_trace?: ToolTraceItem[];
   dishes?: DishCard[];
+  meal_plans?: MealPlan[];
+  what_if?: WhatIfPayload | null;
   preview?: OrderPreviewPayload | null;
   order?: OrderView | null;
   blocked_reasons?: string[];
@@ -200,8 +346,12 @@ export interface SafetyDemoResult {
 
 export interface UserPreferences {
   ok: boolean;
+  personalization_enabled?: boolean;
   has_history: boolean;
   order_count: number;
+  delivered_order_count?: number;
+  active_placed_order_count?: number;
+  cancelled_order_count?: number;
   cleared_at: string | null;
   top_dishes: Array<{
     dish_id: string;
@@ -223,6 +373,14 @@ export interface UserPreferences {
     same_city: boolean;
   }>;
   favourite_cuisines: Array<{ cuisine: string; order_count: number }>;
+  repeated_combos?: Array<{
+    restaurant_id: string;
+    restaurant_name: string;
+    items: Array<{ dish_id: string; name: string; price: number }>;
+    total_amount: number;
+    times_ordered: number;
+    currently_safe: boolean;
+  }>;
   preferred_spice_level: number | null;
   preferred_spice_label: string | null;
   typical_spend_inr: number | null;

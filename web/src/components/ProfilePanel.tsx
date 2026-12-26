@@ -1,9 +1,21 @@
 "use client";
 
-import React, { useState } from "react";
-import { CheckCircle2, Flame, Heart, Save, ShieldAlert, Trash2 } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import {
+  CheckCircle2,
+  Compass,
+  Flame,
+  Heart,
+  MapPin,
+  Navigation,
+  PauseCircle,
+  PlayCircle,
+  Save,
+  ShieldAlert,
+  Trash2,
+} from "lucide-react";
 import { api } from "@/lib/api";
-import type { DietType, Profile, UserPreferences } from "@/lib/types";
+import type { DietType, NearbyRestaurant, Profile, UserPreferences } from "@/lib/types";
 
 const CITIES = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"];
 const DIETS: DietType[] = ["veg", "jain", "eggetarian", "nonveg"];
@@ -32,8 +44,79 @@ export function ProfilePanel({
   const [budget, setBudget] = useState(profile.default_budget);
   const [saving, setSaving] = useState(false);
   const [clearingPrefs, setClearingPrefs] = useState(false);
+  const [togglingPrefs, setTogglingPrefs] = useState(false);
+  const [geoLoading, setGeoLoading] = useState(false);
+  const [neighborhoods, setNeighborhoods] = useState<
+    Record<string, Array<{ label: string; lat: number; lng: number }>>
+  >({});
+  const [nearby, setNearby] = useState<NearbyRestaurant[]>([]);
+  const [showNearby, setShowNearby] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api
+      .getMeta()
+      .then((m) => setNeighborhoods(m.city_neighborhoods || {}))
+      .catch(() => {});
+  }, []);
+
+  const handleUseGeolocation = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setError("Browser geolocation is unavailable — choose a neighborhood preset or enter coordinates.");
+      return;
+    }
+    setGeoLoading(true);
+    setError(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLat(pos.coords.latitude.toFixed(5));
+        setLng(pos.coords.longitude.toFixed(5));
+        setAddress(`Current GPS Location (${city})`);
+        setStatusMsg(
+          "Captured one-time browser coordinates for simulated ETA calculation (not continuously tracked). Click Save Profile to apply."
+        );
+        setGeoLoading(false);
+      },
+      () => {
+        setError("Location permission denied or unavailable. City-centre fallback remains active.");
+        setGeoLoading(false);
+      },
+      { enableHighAccuracy: false, timeout: 6000 }
+    );
+  };
+
+  const handleLoadNearby = async () => {
+    setShowNearby((s) => !s);
+    if (nearby.length === 0) {
+      try {
+        const res = await api.getNearbyRestaurants(6);
+        setNearby(res.restaurants || []);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const handleTogglePersonalization = async () => {
+    const nextEnabled = !(preferences?.personalization_enabled ?? true);
+    setTogglingPrefs(true);
+    setError(null);
+    setStatusMsg(null);
+    try {
+      const updated = await api.togglePreferences(nextEnabled);
+      onPreferencesCleared?.(updated);
+      setStatusMsg(
+        nextEnabled
+          ? "Personalization resumed. Soft taste preferences are re-enabled."
+          : "Personalization paused. Your order receipts and permanent safety rules remain intact."
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update personalization setting");
+    } finally {
+      setTogglingPrefs(false);
+    }
+  };
 
   const toggleAllergen = (a: string) => {
     setAllergens((prev) => (prev.includes(a) ? prev.filter((x) => x !== a) : [...prev, a]));
@@ -170,33 +253,105 @@ export function ProfilePanel({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold mb-1" htmlFor="p-lat">
-                Latitude (ETA approximation)
-              </label>
-              <input
-                id="p-lat"
-                type="number"
-                step="any"
-                value={lat}
-                onChange={(e) => setLat(e.target.value)}
-                className="w-full rounded-xl border border-borderWarm bg-ivory px-3 py-2 text-xs"
-              />
+          <div className="space-y-2.5 rounded-xl bg-ivory/80 border border-borderWarm p-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-xs font-bold text-charcoal inline-flex items-center gap-1.5">
+                <Compass className="w-3.5 h-3.5 text-accent" />
+                Genie Compass · Location &amp; Simulated ETA
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={geoLoading}
+                  onClick={handleUseGeolocation}
+                  className="px-2.5 py-1 rounded-lg bg-surface hover:bg-sand border border-borderWarm text-[11px] font-semibold text-charcoal inline-flex items-center gap-1 transition"
+                >
+                  <Navigation className="w-3 h-3 text-accent" />
+                  {geoLoading ? "Locating..." : "Use Browser Location"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLoadNearby}
+                  className="px-2.5 py-1 rounded-lg bg-surface hover:bg-sand border border-borderWarm text-[11px] font-semibold text-charcoal inline-flex items-center gap-1 transition"
+                >
+                  <MapPin className="w-3 h-3 text-accent" />
+                  {showNearby ? "Hide Nearby" : "Nearby Restaurants"}
+                </button>
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1" htmlFor="p-lng">
-                Longitude (ETA approximation)
-              </label>
-              <input
-                id="p-lng"
-                type="number"
-                step="any"
-                value={lng}
-                onChange={(e) => setLng(e.target.value)}
-                className="w-full rounded-xl border border-borderWarm bg-ivory px-3 py-2 text-xs"
-              />
+
+            {(neighborhoods[city] || []).length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {(neighborhoods[city] || []).map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => {
+                      setAddress(`${preset.label}, ${city}`);
+                      setLat(String(preset.lat));
+                      setLng(String(preset.lng));
+                    }}
+                    className="px-2.5 py-1 rounded-full bg-surface hover:border-accent border border-borderWarm text-[11px] text-charcoal transition"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold mb-1" htmlFor="p-lat">
+                  Latitude (simulated ETA)
+                </label>
+                <input
+                  id="p-lat"
+                  type="number"
+                  step="any"
+                  value={lat}
+                  onChange={(e) => setLat(e.target.value)}
+                  className="w-full rounded-lg border border-borderWarm bg-surface px-3 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold mb-1" htmlFor="p-lng">
+                  Longitude (simulated ETA)
+                </label>
+                <input
+                  id="p-lng"
+                  type="number"
+                  step="any"
+                  value={lng}
+                  onChange={(e) => setLng(e.target.value)}
+                  className="w-full rounded-lg border border-borderWarm bg-surface px-3 py-1.5 text-xs"
+                />
+              </div>
             </div>
+            <p className="text-[10px] text-stoneMuted">
+              Coordinates are used strictly for simulated ETA recalculation, never continuously tracked or exposed in tool traces. Changing location invalidates stale previews.
+            </p>
+
+            {showNearby && nearby.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
+                {nearby.map((r) => (
+                  <div
+                    key={r.restaurant_id}
+                    className="rounded-lg bg-surface border border-borderWarm px-2.5 py-1.5 text-[11px] flex items-center justify-between"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-charcoal truncate">{r.name}</div>
+                      <div className="text-[10px] text-stoneMuted">
+                        {r.cuisine} · {r.safe_dish_count} safe dishes
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0 ml-2">
+                      <div className="font-semibold text-charcoal">{r.distance_km} km</div>
+                      <div className="text-[10px] text-accent">~{r.eta_minutes}m</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div>
@@ -266,27 +421,49 @@ export function ProfilePanel({
             <Heart className="w-4 h-4 text-accent" />
             <div>
               <h3 className="font-display font-bold text-sm text-charcoal">
-                Taste &amp; Order Memory (Soft Preferences)
+                Genie Memory · Taste &amp; Order Preferences
               </h3>
               <p className="text-xs text-stoneMuted">
-                Derived from your completed orders in PostgreSQL — never overrides safety rules.
+                Learned from non-cancelled orders in PostgreSQL (cancelled excluded) — never overrides safety rules.
               </p>
             </div>
           </div>
-          {preferences?.has_history && (
+          <div className="flex items-center gap-1.5 flex-wrap">
             <button
               type="button"
-              disabled={clearingPrefs}
-              onClick={handleClearPreferences}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold transition disabled:opacity-50"
+              disabled={togglingPrefs}
+              onClick={handleTogglePersonalization}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-borderWarm bg-ivory hover:bg-sand text-charcoal text-xs font-semibold transition disabled:opacity-50"
             >
-              <Trash2 className="w-3.5 h-3.5" />
-              {clearingPrefs ? "Clearing..." : "Clear Personalization"}
+              {(preferences?.personalization_enabled ?? true) ? (
+                <>
+                  <PauseCircle className="w-3.5 h-3.5 text-amber-600" /> Pause Personalization
+                </>
+              ) : (
+                <>
+                  <PlayCircle className="w-3.5 h-3.5 text-emerald-600" /> Resume Personalization
+                </>
+              )}
             </button>
-          )}
+            {preferences?.has_history && (
+              <button
+                type="button"
+                disabled={clearingPrefs}
+                onClick={handleClearPreferences}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-semibold transition disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {clearingPrefs ? "Clearing..." : "Clear Personalization"}
+              </button>
+            )}
+          </div>
         </div>
 
-        {!preferences?.has_history ? (
+        {preferences?.personalization_enabled === false ? (
+          <p className="text-xs text-stoneMuted bg-ivory border border-borderWarm rounded-xl p-3">
+            Personalization is currently paused. Order receipts and permanent safety rules are unaffected.
+          </p>
+        ) : !preferences?.has_history ? (
           <p className="text-xs text-stoneMuted bg-ivory border border-borderWarm rounded-xl p-3">
             No taste memory learned yet. Once you place orders, Genie remembers your usual dishes,
             preferred spice level, and typical spend — try asking{" "}

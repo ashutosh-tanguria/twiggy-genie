@@ -10,12 +10,15 @@ import {
   ShieldAlert,
   Terminal,
   User as UserIcon,
+  Users,
   UtensilsCrossed,
+  WifiOff,
   X,
 } from "lucide-react";
 import { AuthScreen } from "@/components/AuthScreen";
 import { CartSidebar } from "@/components/CartSidebar";
 import { ChatWorkspace } from "@/components/ChatWorkspace";
+import { GroupDiningModal } from "@/components/GroupDiningModal";
 import { OrdersScreen } from "@/components/OrdersScreen";
 import { ProfilePanel } from "@/components/ProfilePanel";
 import { ConnectMcpModal, SafetyDemosModal } from "@/components/SafetyDemosModal";
@@ -24,11 +27,13 @@ import type {
   CartView,
   ChatTurnMessage,
   DishCard,
+  MealPlan,
   OrderPreviewPayload,
   OrderView,
   Profile,
   ToolTraceItem,
   UserPreferences,
+  WhatIfPayload,
 } from "@/lib/types";
 
 type Tab = "chat" | "orders" | "profile";
@@ -49,6 +54,35 @@ export default function TwiggyGenieApp() {
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [showSafetyModal, setShowSafetyModal] = useState(false);
   const [showMcpModal, setShowMcpModal] = useState(false);
+  const [showGroupModal, setShowGroupModal] = useState(false);
+  const [isOffline, setIsOffline] = useState(false);
+
+  // Register safe shell-only PWA service worker + offline/reconnect state reconciliation
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    setIsOffline(!window.navigator.onLine);
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+    const onOffline = () => setIsOffline(true);
+    const onOnline = () => {
+      setIsOffline(false);
+      if (getStoredToken()) {
+        Promise.all([api.getCart(), api.listOrders()])
+          .then(([c, o]) => {
+            setCart(c);
+            setOrders(o.orders || []);
+          })
+          .catch(() => {});
+      }
+    };
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
+    };
+  }, []);
 
   const loadWorkspaceData = useCallback(async () => {
     const [p, c, o, prefs, convs] = await Promise.all([
@@ -77,8 +111,11 @@ export default function TwiggyGenieApp() {
               role: m.role,
               content: m.content,
               route: (meta.route as string | null) ?? null,
+              express_fast_path: Boolean(meta.express_fast_path),
               tool_trace: (meta.tool_trace as ToolTraceItem[]) || undefined,
               dishes: (meta.dishes as DishCard[]) || undefined,
+              meal_plans: (meta.meal_plans as MealPlan[]) || undefined,
+              what_if: (meta.what_if as WhatIfPayload | null) ?? null,
               preview: (meta.preview as OrderPreviewPayload | null) ?? null,
               order: (meta.order as OrderView | null) ?? null,
               blocked_reasons: (meta.blocked_reasons as string[]) || undefined,
@@ -280,7 +317,7 @@ export default function TwiggyGenieApp() {
             <div className="font-display font-bold text-sm text-charcoal leading-tight">
               Twiggy Genie
             </div>
-            <div className="text-[10px] text-stoneMuted">AI Food Concierge · v1.1</div>
+            <div className="text-[10px] text-stoneMuted">AI Food Concierge · v2.0</div>
           </div>
         </div>
         <button
@@ -355,6 +392,21 @@ export default function TwiggyGenieApp() {
         <button
           type="button"
           onClick={() => {
+            setShowGroupModal(true);
+            setMobileNavOpen(false);
+          }}
+          className="w-full py-2 px-3 rounded-xl bg-ivory hover:bg-sand border border-borderWarm text-xs font-semibold text-charcoal flex items-center justify-between transition"
+        >
+          <span className="inline-flex items-center gap-2">
+            <Users className="w-3.5 h-3.5 text-accent" />
+            Group Dining
+          </span>
+          <span className="text-[10px] text-stoneMuted">Shared</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
             setShowSafetyModal(true);
             setMobileNavOpen(false);
           }}
@@ -362,9 +414,9 @@ export default function TwiggyGenieApp() {
         >
           <span className="inline-flex items-center gap-2">
             <ShieldAlert className="w-3.5 h-3.5 text-accent" />
-            Try to Break Me
+            Genie Shield
           </span>
-          <span className="text-[10px] text-stoneMuted">4 demos</span>
+          <span className="text-[10px] text-stoneMuted">8 checks</span>
         </button>
 
         <button
@@ -376,7 +428,7 @@ export default function TwiggyGenieApp() {
           className="w-full py-2 px-3 rounded-xl border border-borderWarm bg-ivory hover:bg-sand text-xs font-semibold text-charcoal flex items-center gap-2 transition"
         >
           <Terminal className="w-3.5 h-3.5 text-accent" />
-          Connect via MCP
+          Genie Connect (MCP)
         </button>
 
         <div className="flex items-center justify-between px-2 pt-1.5">
@@ -399,6 +451,15 @@ export default function TwiggyGenieApp() {
 
   return (
     <div className="h-screen flex flex-col bg-ivory overflow-hidden">
+      {isOffline && (
+        <div
+          role="status"
+          className="px-4 py-2 bg-amber-100 border-b border-amber-300 text-amber-950 text-xs font-semibold flex items-center justify-center gap-2"
+        >
+          <WifiOff className="w-3.5 h-3.5 shrink-0" />
+          You are offline. Orders cannot be placed offline — your cart and orders will sync automatically when reconnected.
+        </div>
+      )}
       {/* Mobile Header */}
       <header className="md:hidden px-3 py-2.5 bg-surface border-b border-borderWarm flex items-center justify-between">
         <button
@@ -535,6 +596,13 @@ export default function TwiggyGenieApp() {
 
       {showSafetyModal && <SafetyDemosModal onClose={() => setShowSafetyModal(false)} />}
       {showMcpModal && <ConnectMcpModal onClose={() => setShowMcpModal(false)} />}
+      {showGroupModal && (
+        <GroupDiningModal
+          city={profile.city}
+          onClose={() => setShowGroupModal(false)}
+          onOrderCreated={handleOrderCreatedOrUpdated}
+        />
+      )}
     </div>
   );
 }
