@@ -1,0 +1,69 @@
+{
+  "database": "PostgreSQL (pgserver)",
+  "search_latency_ms": {
+    "cold_uncached_mean_ms": 25.17,
+    "warm_cached_mean_ms": 3.73,
+    "speedup_factor": 6.8
+  },
+  "cache_metrics": {
+    "generation": 22,
+    "overall_hit_rate_pct": 75.76,
+    "total_hits": 25,
+    "total_requests": 33,
+    "city_catalogue": {
+      "hits": 4,
+      "misses": 1,
+      "requests": 5,
+      "hit_rate_pct": 80.0,
+      "size": 1,
+      "evictions": 0
+    },
+    "restaurant_catalogue": {
+      "hits": 3,
+      "misses": 1,
+      "requests": 4,
+      "hit_rate_pct": 75.0,
+      "size": 1,
+      "evictions": 0
+    },
+    "read_queries": {
+      "hits": 18,
+      "misses": 6,
+      "requests": 24,
+      "hit_rate_pct": 75.0,
+      "size": 6,
+      "evictions": 0
+    }
+  },
+  "dynamic_tool_routing": {
+    "discovery_recommendation": {
+      "tools_sent": 5,
+      "tools_total": 9,
+      "schema_chars_before": 5671,
+      "schema_chars_after": 4212,
+      "reduction_pct": 25.7
+    },
+    "cart_management": {
+      "tools_sent": 7,
+      "tools_total": 9,
+      "schema_chars_before": 5671,
+      "schema_chars_after": 4954,
+      "reduction_pct": 12.6
+    },
+    "order_tracking": {
+      "tools_sent": 3,
+      "tools_total": 9,
+      "schema_chars_before": 5671,
+      "schema_chars_after": 994,
+      "reduction_pct": 82.5
+    }
+  },
+  "tool_result_compaction": {
+    "search_chars_before": 10435,
+    "search_chars_after": 3486,
+    "search_reduction_pct": 66.6,
+    "menu_chars_before": 6640,
+    "menu_chars_after": 1623,
+    "menu_reduction_pct": 75.6
+  }
+}

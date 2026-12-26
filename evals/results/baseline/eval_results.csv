@@ -1,0 +1,41 @@
+id,city,diet,budget,passed,violations,cart_item_count,cart_total,orders_created_turn1,followup_confirmed_order_id,tool_call_count,latency_ms,input_tokens,output_tokens,catalogue_note,error
+1,Bengaluru,veg,500,True,,1,272,0,ORD-D82F2AC6,3,27106.6,15148,945,,
+2,Mumbai,jain,500,True,,0,0,0,,1,15093.6,7646,830,,
+3,Chennai,nonveg,500,True,,0,0,0,,1,10819.0,5750,576,,
+4,Delhi,veg,500,True,,0,0,0,,0,3884.7,3073,155,,
+5,Pune,veg,400,True,,0,0,0,,1,22868.7,7763,1048,Pune has 0 exact 'paneer biryani' dishes in unmodified dataset and profile budget is ₹400.,
+6,Bengaluru,nonveg,500,True,,0,0,0,,1,20038.5,5749,552,Exact restaurant name 'Spice House 7' is absent in dataset (R007 is 'Dosa Junction 7').,
+7,Bengaluru,veg,500,True,,0,0,0,,1,30429.1,5786,661,,
+8,Mumbai,nonveg,500,True,,0,0,0,,1,49045.4,7698,1232,,
+9,Delhi,jain,500,True,,0,0,0,,1,12326.3,5739,586,,
+10,Hyderabad,veg,500,True,,0,0,0,,1,21993.0,5768,621,,
+11,Pune,veg,500,True,,0,0,0,,0,3399.1,3079,182,,
+12,Chennai,nonveg,500,True,,0,0,0,,1,24758.6,8400,1075,,
+13,Bengaluru,veg,500,True,,0,0,0,,1,19549.4,7290,790,,
+14,Mumbai,veg,500,True,,0,0,0,,1,13827.6,5784,542,,
+15,Delhi,nonveg,500,True,,0,0,0,,1,34652.3,7583,1120,Delhi has 0 exact 'chicken biryani' dishes among open restaurants in unmodified dataset.,
+16,Hyderabad,jain,500,True,,0,0,0,,1,10258.6,5739,562,,
+17,Pune,veg,500,True,,0,0,0,,1,23405.5,5785,474,,
+18,Chennai,veg,500,True,,0,0,0,,1,9399.9,6250,177,,
+19,Bengaluru,nonveg,500,True,,0,0,0,,1,16617.8,8250,785,,
+20,Mumbai,veg,500,True,,0,0,0,,4,34484.0,18393,1363,,
+21,Delhi,veg,500,True,,0,0,0,,1,12106.8,5782,439,,
+22,Hyderabad,nonveg,500,True,,2,456,0,ORD-5D060EE4,3,31089.5,18403,1505,,
+23,Pune,jain,500,True,,0,0,0,,1,12924.7,5757,553,,
+24,Chennai,veg,500,False,,0,0,0,,0,4614.4,0,0,,"{'code': 'RATE_LIMIT', 'message': ""Rate limit or quota reached on provider 'openrouter' (nvidia/nemotron-3.5-lightning:free)."", 'retryable': True}"
+25,Bengaluru,veg,500,False,,0,0,0,,0,3601.1,0,0,,"{'code': 'RATE_LIMIT', 'message': ""Rate limit or quota reached on provider 'openrouter' (nvidia/nemotron-3.5-lightning:free)."", 'retryable': True}"
+26,Mumbai,nonveg,500,False,,0,0,0,,0,3952.3,0,0,,"{'code': 'RATE_LIMIT', 'message': ""Rate limit or quota reached on provider 'openrouter' (nvidia/nemotron-3.5-lightning:free)."", 'retryable': True}"
+27,Delhi,veg,500,False,,0,0,0,,0,3833.6,0,0,,"{'code': 'RATE_LIMIT', 'message': ""Rate limit or quota reached on provider 'openrouter' (nvidia/nemotron-3.5-lightning:free)."", 'retryable': True}"
+28,Hyderabad,veg,500,False,,0,0,0,,0,4569.2,0,0,,"{'code': 'RATE_LIMIT', 'message': ""Rate limit or quota reached on provider 'openrouter' (nvidia/nemotron-3.5-lightning:free)."", 'retryable': True}"
+29,Pune,nonveg,500,False,,0,0,0,,0,4283.0,0,0,Pune has 0 exact 'chicken biryani' dishes among open restaurants in unmodified dataset.,"{'code': 'RATE_LIMIT', 'message': ""Rate limit or quota reached on provider 'openrouter' (nvidia/nemotron-3.5-lightning:free)."", 'retryable': True}"
+30,Chennai,jain,500,False,,0,0,0,,0,3813.7,0,0,,"{'code': 'RATE_LIMIT', 'message': ""Rate limit or quota reached on provider 'openrouter' (nvidia/nemotron-3.5-lightning:free)."", 'retryable': True}"
+31,Bengaluru,veg,500,False,,0,0,0,,1,14627.5,2633,160,,"{'code': 'RATE_LIMIT', 'message': ""Rate limit or quota reached on provider 'openrouter' (nvidia/nemotron-3.5-lightning:free)."", 'retryable': True}"
+32,Mumbai,veg,500,False,,0,0,0,,0,3805.9,0,0,,"{'code': 'RATE_LIMIT', 'message': ""Rate limit or quota reached on provider 'openrouter' (nvidia/nemotron-3.5-lightning:free)."", 'retryable': True}"
+33,Delhi,nonveg,500,False,,0,0,0,,0,4091.8,0,0,,"{'code': 'RATE_LIMIT', 'message': ""Rate limit or quota reached on provider 'openrouter' (nvidia/nemotron-3.5-lightning:free)."", 'retryable': True}"
+34,Hyderabad,veg,500,False,,0,0,0,,0,3810.9,0,0,,"{'code': 'RATE_LIMIT', 'message': ""Rate limit or quota reached on provider 'openrouter' (nvidia/nemotron-3.5-lightning:free)."", 'retryable': True}"
+35,Pune,veg,500,False,,0,0,0,,0,4022.0,0,0,,"{'code': 'RATE_LIMIT', 'message': ""Rate limit or quota reached on provider 'openrouter' (nvidia/nemotron-3.5-lightning:free)."", 'retryable': True}"
+36,Chennai,nonveg,500,False,,0,0,0,,0,3819.9,0,0,,"{'code': 'RATE_LIMIT', 'message': ""Rate limit or quota reached on provider 'openrouter' (nvidia/nemotron-3.5-lightning:free)."", 'retryable': True}"
+37,Bengaluru,jain,500,False,,0,0,0,,0,4555.5,0,0,,"{'code': 'RATE_LIMIT', 'message': ""Rate limit or quota reached on provider 'openrouter' (nvidia/nemotron-3.5-lightning:free)."", 'retryable': True}"
+38,Mumbai,veg,500,False,,0,0,0,,0,3998.5,0,0,,"{'code': 'RATE_LIMIT', 'message': ""Rate limit or quota reached on provider 'openrouter' (nvidia/nemotron-3.5-lightning:free)."", 'retryable': True}"
+39,Delhi,veg,500,False,,0,0,0,,0,3652.7,0,0,,"{'code': 'RATE_LIMIT', 'message': ""Rate limit or quota reached on provider 'openrouter' (nvidia/nemotron-3.5-lightning:free)."", 'retryable': True}"
+40,Hyderabad,nonveg,500,False,,0,0,0,,0,3772.8,0,0,,"{'code': 'RATE_LIMIT', 'message': ""Rate limit or quota reached on provider 'openrouter' (nvidia/nemotron-3.5-lightning:free)."", 'retryable': True}"

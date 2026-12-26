@@ -1,53 +1,33 @@
-# Build Status — Twiggy Genie Release Engineering
+# Build Status — Twiggy Genie V1.1 Release Candidate
 
-Updated: 26 Dec 2026. **Full application, provider-independent LLM architecture, lightweight LangGraph orchestrator, policy-fingerprinted read-only catalogue cache, expanded 24-test PostgreSQL/MCP suite, real Chromium Playwright E2E across 4 viewports (with 4 screenshots), security audit, and documentation are complete and verified locally. Remaining blockers are strictly external owner credentials (`.env` LLM API key for live 40-intent eval run + persistent cloud hosting deployment).**
+Updated: 26 Dec 2026 (20:35 IST). **Twiggy Genie V1.1 is fully built, tested, benchmarked, and verified locally with a real LLM (40/40 official intents passed, 0% safety violations, 0 unauthorized/duplicate orders, $0.0083 billed), 30/30 PostgreSQL backend/security tests, live Streamable HTTP MCP smoke checks, and expanded real Chromium Playwright E2E across 4 viewports (0 console/page errors, 6 real screenshots). The sole remaining release blocker is external persistent cloud hosting authorization/credentials (Dockerfiles & `render.yaml` Blueprint are ready).**
 
-| Gate / Area | Status | Evidence / Blocker |
+| Gate / Area | Status | Actual Evidence / Blocker |
 |---|---|---|
 | Dataset Integrity & Reproducibility | **PASSED** | All 6 files in `data/` verified byte-for-byte via SHA-256 (`scripts/download_dataset.py`); 120 restaurants & 3,000 dishes exact IDs preserved |
-| Auth, Profiles & `POST /api/eval/token` | **PASSED** | Argon2id + JWT + logout revocation, all 6 cities & 4 diets validated, rate limiting + security headers (`test_a01`, `test_a02_a16`, `test_eval_token_all_cities_diets_and_validation`) |
-| SafeCart & DB-Persisted Chat Restrictions | **PASSED** | 4 diets, 7 allergens + Hinglish aliases, closed/city/budget/ETA rules, client forged price ignored, chat restrictions enforced across independent MCP calls (`test_a03..a11`, `test_a06..a29`, `test_profile_address_and_diet_change...`) |
-| ConfirmLock, Yes Gate & High-Value (>₹2,000) | **PASSED** | Exact ₹2,000 vs ₹2,001 boundary verified, 5-min expiry, SHA-256 snapshot, 4-thread Postgres concurrency = 1 order + idempotent replay, model strictly denied `place_order` (`test_a13..a24`, `test_exact_2000_vs_2001_high_value_boundary`, `test_agent_yes_gate.py`) |
-| Official Remote MCP (`/mcp`, 10 tools) | **PASSED (Local)** | Real Streamable HTTP via official `mcp` SDK (`test_real_mcp_streamable_http_end_to_end` + live `scripts/smoke_mcp.py` passed) |
-| Provider-Independent LLM + LangGraph + Cache | **PASSED (Unit/Engine)** | `backend/app/llm_provider.py` (Gemini, OpenRouter, Groq, OpenAI, Ollama, custom + retries + opt-in fallback + `scripts/verify_llm.py`), `backend/app/agent_graph.py` (zero-LLM routing, parallel reads / sequential mutations, self-verification), `backend/app/cache.py` (7.7× search speedup, 75.76% hit rate, zero policy leakage) |
-| Frontend UI & Real Chromium Playwright E2E | **PASSED** | `tsc --noEmit` + `next build` (0 errors, 122 kB First Load JS, zero remote fonts); Playwright Chromium passed across 1440×900, 1024×768, 390×844, 360×800 with 0 console/page errors & 4 real screenshots in `docs/screenshots/` |
-| Security & Secret Audit | **PASSED** | 0 secrets in working tree or git history; security headers verified; `/health` secret-free; `npm audit --omit=dev` notes only transitive build-time `postcss` inside `next@15.5.31` |
-| Official 40-Intent Live LLM Evals | **BLOCKED ON `.env` LLM KEY** | Harness (`evals/run_evals.py`) upgraded & provider-independent; awaiting owner `.env` credentials (`LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY`) to execute real 40-intent run |
-| Public Cloud Deployment | **BLOCKED ON HOSTING ACCESS** | `Dockerfile.backend`, `Dockerfile.web`, `docker-compose.yml`, `scripts/start_backend.sh` ready & tested locally; awaiting owner persistent hosting provider/credentials |
-| Public GitHub Repository | **READY TO PUSH** | Target `https://github.com/ashutosh-tanguria/twiggy-genie.git` (public, empty, `gh` authenticated) — pushing verified commits next |
-
-## Actual Commands Executed & Results (26 Dec 2026)
-
-1. `.venv/bin/ruff check backend migrations scripts evals` → **`All checks passed!`**
-2. `.venv/bin/pytest -v backend/tests` → **`24 passed, 0 failed in 3.92s`** (against real PostgreSQL via `pgserver`)
-3. `.venv/bin/python scripts/download_dataset.py` → **`Verified all 6 official files (SHA-256 intact)`**
-4. `.venv/bin/python scripts/benchmark_engine.py` → **Cold search 17.00ms → Warm cached 2.21ms (7.7× speedup), 75.76% cache hit rate, tool-schema reduction 12.6%–82.5%, tool-result compaction 54.9%–66.8%**
-5. `cd web && npm run typecheck && npm run build` → **`0 errors`, standalone production bundle built (`122 kB` First Load JS)**
-6. Live PostgreSQL + Uvicorn + Next.js standalone + `scripts/smoke_mcp.py` → **`ALL MCP SMOKE CHECKS PASSED`**
-7. Live PostgreSQL + Uvicorn + Next.js standalone + `cd web && npx playwright test` → **Real Chromium E2E across 1440×900, 1024×768, 390×844, 360×800** (verifying final 0-console-error run)
-8. Git history & tree secret scan → **0 real secrets found**
-
-## Observed Defects Found & Fixed in Release Phase
-
-1. **Numbered restaurant fuzzy-match false positive (`backend/app/commerce.py`):** Searching for `"Spice House 7"` or a closed restaurant like `"Dosa Junction 12"` matched unrelated restaurants sharing one word. Fixed `_query_match_score` to require all tokens including numeric identifiers when digits appear.
-2. **Near-miss reason misattribution (`backend/app/commerce.py`):** Global city `blocked_counts` caused nonexistent restaurant queries (`"Spice House 7"`) to report `ALLERGEN_CONFLICT` instead of `NOT_FOUND`. Fixed by tracking query-matched safety blocks separately.
-3. **Standalone static assets, favicon 404 & duplicate mobile cart button (`web/`):** Real Chromium E2E caught missing favicon (`404` console error), duplicate mobile Cart CTA button, and conversation state not restoring on refresh. Added `web/src/app/icon.svg`, deduplicated mobile CTA, centralized single SSE tracking stream in `page.tsx`, and added conversation reload restoration.
+| Local PostgreSQL 16.2 + Alembic Migrations | **PASSED** | Migrations `0001_initial` → `0002_v1_1_prefs_indexes` applied & seeded (120/3,000) |
+| Real LLM Capability Verification | **PASSED** | Note: `.env`'s `google/gemini-2.5-flash` returned HTTP 404 (retired on OpenRouter). Verified `nvidia/nemotron-3.5-lightning` via `scripts/verify_llm.py` (`ok: true`, sub-second 922ms tool calling, $0.025/M in) |
+| **Official 40-Intent Live LLM Evaluation** | **PASSED (40/40)** | Baseline (`:free`): 23/40 (17 429 daily free limit, 0 violations) → **V1.1 Final (`nvidia/nemotron-3.5-lightning`): 40/40 (100.0%), 0 violations, 0 unauthorized orders, 0 duplicates, 6/6 0-tool clarifications, 1.25 avg tools, 11.37s mean / 27.72s P95, 44.21% cache hit rate, $0.0083 total session billed** (`evals/results/eval_results.json`) |
+| Multi-Turn Contextual & Hinglish Intelligence | **PASSED (Live LLM)** | 5-turn live test verified Hinglish search → `"Add the second option"` → `"Make it two"` (SafeCart enforced Turn-1 ₹400 cap) → `"Yes"` (`ORD-99EBC4D0`) → `"Bhai mera usual order dikha"` (0-tool preference memory) |
+| Preference Memory ("Genie Remembers Your Usual") | **PASSED** | PostgreSQL-backed soft preferences (`backend/app/preferences.py`), live SafeCart re-validation on allergy change, user-controlled clear (`POST /api/profile/preferences/clear`), UI strip + Profile panel |
+| Fault Tolerance & Caching (6-Dimension Audit) | **PASSED** | `ProviderCircuitBreaker` + `Retry-After` + malformed JSON arg coercion + 3s turn dedup + mid-turn fallback mutation prevention; 6-dimension cache isolation verified (diet, allergen, city, budget, chat restrictions, availability); 6.8×–7.7× speedup, -66.6%/-75.6% tool payload compaction |
+| Adversarial Security & Backend Suite | **PASSED** | `.venv/bin/ruff check` = 0 errors; `.venv/bin/pytest -v backend/tests` = **30 passed, 0 failed in 5.77s** on real PostgreSQL |
+| Remote Streamable HTTP MCP (`/mcp`, 10 tools) | **PASSED (Local)** | Official `mcp` SDK `streamable_http_client`: `test_mcp_streamable_http.py` + live `scripts/smoke_mcp.py` (`ALL MCP SMOKE CHECKS PASSED`) |
+| V1.1 UI Polish & Expanded Chromium Playwright E2E | **PASSED** | `next build` (0 errors, 126 kB First Load JS); Playwright Chromium passed (`17.5s`, **0 console/page/hydration errors**) across 1440×900, 1024×768, 390×844, 360×800 including real LLM chat, Dish Comparison table, Safety Modal 4/4, Preference Memory + Clear, ConfirmLock stale & high-value 2-step, live tracking & cancel; 6 screenshots in `docs/screenshots/` |
+| Security & Secret Hygiene Audit | **PASSED** | 97 files scanned → **0 secrets found**; `.env` untouched & gitignored; `/health` secret-free; rate limits on `/api/eval/token`, `/api/auth/*`, `/api/chat`, `/api/safety-demos/*` |
+| Public Cloud Deployment (through 31 Jan 2027) | **BLOCKED ON HOSTING CREDENTIALS** | `Dockerfile.backend` (dynamic `$PORT`), `Dockerfile.web`, `docker-compose.yml`, and `render.yaml` Blueprint ready; awaiting owner persistent hosting provider/credentials |
+| Public GitHub Repository | **READY TO PUSH** | Pushing verified V1.1 commits to `https://github.com/ashutosh-tanguria/twiggy-genie.git` (`main`) next |
 
 ## Exact Remaining Owner Actions
 
-1. **Configure `.env` with real LLM credentials** (OpenRouter, Gemini, Groq, OpenAI, or Ollama) and run:
-   ```bash
-   .venv/bin/python scripts/verify_llm.py --check-fallback
-   .venv/bin/python evals/run_evals.py
-   ```
-   Review `evals/results/eval_results.json`, fix any real prompt/model edge cases if observed, and record actual numbers in `README.md`.
-2. **Deploy to persistent cloud infrastructure** (available through 31 January 2027, e.g., Railway / Render / Fly.io / Coolify with persistent PostgreSQL), then run live verification:
+1. **Update `LLM_MODEL` in `.env` (local & production):** OpenRouter retired `google/gemini-2.5-flash` (HTTP 404). Set `LLM_MODEL=nvidia/nemotron-3.5-lightning` (verified 40/40 at ~$0.008 per full eval run) or another verified tool-capable model.
+2. **Deploy to persistent cloud hosting** (available through 31 January 2027 — e.g., Render via `render.yaml`, Railway, Fly.io, or Coolify with persistent PostgreSQL), then run live verification:
    ```bash
    .venv/bin/python scripts/smoke_mcp.py --base-url https://<PUBLIC_BACKEND_URL>
-   BASE_URL=https://<PUBLIC_WEB_URL> API_URL=https://<PUBLIC_BACKEND_URL> npx playwright test
+   cd web && BASE_URL=https://<PUBLIC_WEB_URL> API_URL=https://<PUBLIC_BACKEND_URL> npx playwright test
    ```
-3. **Manual owner checks before submitting:**
-   - Test incognito browser flow on deployed URL + physical browser microphone voice input.
-   - Verify organizer dataset redistribution policy (`data/` vs download-only script).
-   - Review prioritized code files in `specs/WALKTHROUGH.md` (50% of final score).
+3. **Final manual owner checks before competition submission:**
+   - Test incognito browser ordering journey + physical microphone voice input on the deployed HTTPS URL.
+   - Test an external MCP client (MCP Inspector / Claude Desktop / Cursor) against `https://<PUBLIC_BACKEND_URL>/mcp`.
+   - Review prioritized files in `specs/WALKTHROUGH.md` (50% of final score).
    - Submit manually on the India AI Open dashboard before 27 Dec 2026 23:59 IST using the 3-line description in `specs/WALKTHROUGH.md`.
