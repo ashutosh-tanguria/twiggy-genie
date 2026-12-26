@@ -19,8 +19,16 @@ import { ChatWorkspace } from "@/components/ChatWorkspace";
 import { OrdersScreen } from "@/components/OrdersScreen";
 import { ProfilePanel } from "@/components/ProfilePanel";
 import { ConnectMcpModal, SafetyDemosPanel } from "@/components/SafetyDemosModal";
-import { api, getStoredToken, setStoredToken } from "@/lib/api";
-import type { CartView, ChatTurnMessage, OrderView, Profile } from "@/lib/types";
+import { API_BASE, api, getStoredToken, setStoredToken } from "@/lib/api";
+import type {
+  CartView,
+  ChatTurnMessage,
+  DishCard,
+  OrderPreviewPayload,
+  OrderView,
+  Profile,
+  ToolTraceItem,
+} from "@/lib/types";
 
 type Tab = "chat" | "orders" | "profile";
 
@@ -41,10 +49,43 @@ export default function TwiggyGenieApp() {
   const [showMcpModal, setShowMcpModal] = useState(false);
 
   const loadWorkspaceData = useCallback(async () => {
-    const [p, c, o] = await Promise.all([api.getProfile(), api.getCart(), api.listOrders()]);
+    const [p, c, o, convs] = await Promise.all([
+      api.getProfile(),
+      api.getCart(),
+      api.listOrders(),
+      api.listConversations().catch(() => ({ ok: true, conversations: [] })),
+    ]);
     setProfile(p);
     setCart(c);
     setOrders(o.orders || []);
+
+    // Restore the most recent conversation on page refresh so messages/cards persist
+    const latest = convs.conversations?.[0];
+    if (latest) {
+      try {
+        const detail = await api.getConversation(latest.id);
+        setConversationId(detail.conversation.id);
+        setMessages(
+          detail.conversation.messages.map((m) => {
+            const meta = m.metadata || {};
+            return {
+              id: `db_${m.id}`,
+              role: m.role,
+              content: m.content,
+              route: (meta.route as string | null) ?? null,
+              tool_trace: (meta.tool_trace as ToolTraceItem[]) || undefined,
+              dishes: (meta.dishes as DishCard[]) || undefined,
+              preview: (meta.preview as OrderPreviewPayload | null) ?? null,
+              order: (meta.order as OrderView | null) ?? null,
+              blocked_reasons: (meta.blocked_reasons as string[]) || undefined,
+              allergen_note: (meta.allergen_note as string | null) ?? null,
+            };
+          })
+        );
+      } catch {
+        // ignore if conversation unavailable
+      }
+    }
   }, []);
 
   useEffect(() => {
@@ -79,7 +120,32 @@ export default function TwiggyGenieApp() {
       }
       return [order, ...prev];
     });
+    setMessages((prev) =>
+      prev.map((m) => (m.order?.order_id === order.order_id ? { ...m, order } : m))
+    );
   }, []);
+
+  // Single centralized SSE tracking stream for the active order (prevents duplicate connections)
+  const activeOrderId = orders.find(
+    (o) => o.status !== "DELIVERED" && o.status !== "CANCELLED"
+  )?.order_id;
+
+  useEffect(() => {
+    if (!profile || !activeOrderId) return;
+    const token = getStoredToken();
+    if (!token) return;
+    const url = `${API_BASE}/api/orders/${encodeURIComponent(activeOrderId)}/stream?token=${encodeURIComponent(token)}`;
+    const es = new EventSource(url);
+    es.addEventListener("order_status", (ev) => {
+      try {
+        const updated = JSON.parse((ev as MessageEvent).data) as OrderView;
+        handleOrderCreatedOrUpdated(updated);
+      } catch {
+        // ignore malformed frame
+      }
+    });
+    return () => es.close();
+  }, [profile, activeOrderId, handleOrderCreatedOrUpdated]);
 
   const handleLogout = async () => {
     try {

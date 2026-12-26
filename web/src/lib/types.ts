@@ -177,6 +177,9 @@ export interface ChatTurnMessage {
   role: "user" | "assistant";
   content: string;
   streaming?: boolean;
+  error?: boolean;
+  retryPrompt?: string;
+  route?: string | null;
   tool_trace?: ToolTraceItem[];
   dishes?: DishCard[];
   preview?: OrderPreviewPayload | null;

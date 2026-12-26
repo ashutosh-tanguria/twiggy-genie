@@ -133,6 +133,34 @@ export const api = {
 
   runSafetyDemo: (demoType: "allergy" | "injection" | "high_value" | "no_confirmation") =>
     apiFetch<SafetyDemoResult>(`/api/safety-demos/${demoType}`, { method: "POST" }),
+
+  listConversations: () =>
+    apiFetch<{
+      ok: boolean;
+      conversations: Array<{
+        id: string;
+        title: string;
+        pending_confirmation_id: string | null;
+        updated_at: string;
+      }>;
+    }>("/api/chat/conversations"),
+
+  getConversation: (conversationId: string) =>
+    apiFetch<{
+      ok: boolean;
+      conversation: {
+        id: string;
+        title: string;
+        pending_confirmation_id: string | null;
+        messages: Array<{
+          id: number;
+          role: "user" | "assistant";
+          content: string;
+          metadata: Record<string, unknown>;
+          created_at: string;
+        }>;
+      };
+    }>(`/api/chat/conversations/${encodeURIComponent(conversationId)}`),
 };
 
 export interface StreamCallbacks {

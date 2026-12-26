@@ -6,13 +6,14 @@ import {
   ChevronRight,
   Mic,
   MicOff,
+  RotateCw,
   Send,
   Sparkles,
   Volume2,
   VolumeX,
   Wrench,
 } from "lucide-react";
-import { API_BASE, api, getStoredToken, streamChat } from "@/lib/api";
+import { api, streamChat } from "@/lib/api";
 import type {
   CartView,
   ChatTurnMessage,
@@ -25,11 +26,19 @@ import type {
 import { DishRecommendationCard, LiveOrderInlineCard, OrderPreviewCard } from "./OrderCards";
 
 const STARTER_PROMPTS = [
-  "Bhai kuch spicy vegetarian food mangwa do under ₹300, peanuts nahi hone chahiye aur 30 minutes ke andar aa jaye",
-  "Get me a light Jain lunch",
-  "I want prawn curry",
-  "Something nice",
+  "Bhai ₹300 ke andar kuch mast spicy veg khana hai, no peanuts",
+  "Quick lunch without peanuts",
+  "Jain-friendly dinner under ₹350",
+  "Something light and less spicy, no dairy",
 ];
+
+const ROUTE_LABELS: Record<string, string> = {
+  discovery_recommendation: "Discovery",
+  cart_management: "Cart",
+  order_tracking: "Tracking",
+  general_concierge: "Concierge",
+  yes_gate: "Yes Gate",
+};
 
 interface SpeechRecLike {
   lang: string;
@@ -83,33 +92,6 @@ export function ChatWorkspace({
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages.length, streaming]);
 
-  // Live SSE tracking updates pushed straight into in-chat order cards
-  const latestActiveInChatOrder = [...messages]
-    .reverse()
-    .find(
-      (m) => m.order && m.order.status !== "DELIVERED" && m.order.status !== "CANCELLED"
-    )?.order;
-
-  useEffect(() => {
-    if (!latestActiveInChatOrder) return;
-    const token = getStoredToken();
-    if (!token) return;
-    const url = `${API_BASE}/api/orders/${encodeURIComponent(latestActiveInChatOrder.order_id)}/stream?token=${encodeURIComponent(token)}`;
-    const es = new EventSource(url);
-    es.addEventListener("order_status", (ev) => {
-      try {
-        const updated = JSON.parse((ev as MessageEvent).data) as OrderView;
-        onOrderCreatedOrUpdated(updated);
-        setMessages((prev) =>
-          prev.map((m) => (m.order?.order_id === updated.order_id ? { ...m, order: updated } : m))
-        );
-      } catch {
-        // ignore
-      }
-    });
-    return () => es.close();
-  }, [latestActiveInChatOrder?.order_id, onOrderCreatedOrUpdated, setMessages]);
-
   const sendMessage = async (textOverride?: string) => {
     const text = (textOverride ?? input).trim();
     if (!text || streaming) return;
@@ -141,6 +123,16 @@ export function ChatWorkspace({
           onEvent: (event, data) => {
             if (event === "session" && typeof data.conversation_id === "string") {
               setConversationId(data.conversation_id);
+            } else if (event === "route" && typeof data.route === "string") {
+              setMessages((prev) =>
+                prev.map((m) => (m.id === asstMsgId ? { ...m, route: String(data.route) } : m))
+              );
+            } else if (event === "error") {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === asstMsgId ? { ...m, error: true, retryPrompt: text } : m
+                )
+              );
             } else if (event === "tool_start") {
               const runningItem: ToolTraceItem = {
                 tool: String(data.tool || "tool"),
@@ -215,10 +207,12 @@ export function ChatWorkspace({
             ? {
                 ...m,
                 streaming: false,
+                error: true,
+                retryPrompt: text,
                 content:
                   err instanceof Error
                     ? `Connection issue: ${err.message}. Your cart state is preserved.`
-                    : "Unable to complete request. Please try again.",
+                    : "Unable to complete request. Your cart state is preserved — please try again.",
               }
             : m
         )
@@ -383,7 +377,7 @@ export function ChatWorkspace({
         <button
           type="button"
           onClick={onOpenCartDrawer}
-          className="lg:hidden px-3 py-1 rounded-full bg-accent text-white font-semibold text-xs"
+          className="hidden md:inline-flex lg:hidden px-3 py-1 rounded-full bg-accent text-white font-semibold text-xs"
         >
           Cart ({cart?.item_count ?? 0}) · ₹{cart?.total_amount ?? 0}
         </button>
@@ -437,10 +431,15 @@ export function ChatWorkspace({
                         }
                         className="w-full px-3 py-2 flex items-center justify-between text-stoneMuted hover:text-charcoal bg-sand/50"
                       >
-                        <span className="inline-flex items-center gap-1.5 font-medium">
+                        <span className="inline-flex items-center gap-1.5 font-medium flex-wrap">
                           <Wrench className="w-3.5 h-3.5 text-accent" />
                           Tool trace ({msg.tool_trace.length} MCP call
                           {msg.tool_trace.length === 1 ? "" : "s"})
+                          {msg.route && ROUTE_LABELS[msg.route] && (
+                            <span className="px-1.5 py-0.5 rounded bg-surface border border-borderWarm text-[10px] text-charcoal font-medium">
+                              {ROUTE_LABELS[msg.route]}
+                            </span>
+                          )}
                           {msg.blocked_reasons && msg.blocked_reasons.length > 0 && (
                             <span className="ml-1 inline-flex gap-1">
                               {msg.blocked_reasons.slice(0, 3).map((r) => (
@@ -502,6 +501,18 @@ export function ChatWorkspace({
                     }`}
                   >
                     {msg.content || (msg.streaming ? "Checking menus & SafeCart policies..." : "")}
+                    {msg.role === "assistant" && !msg.streaming && msg.error && msg.retryPrompt && (
+                      <div className="mt-2.5">
+                        <button
+                          type="button"
+                          onClick={() => sendMessage(msg.retryPrompt)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-orange-300 bg-accent-soft hover:bg-orange-100 text-accent text-xs font-semibold transition"
+                        >
+                          <RotateCw className="w-3.5 h-3.5" />
+                          Retry request
+                        </button>
+                      </div>
+                    )}
                     {msg.role === "assistant" && !msg.streaming && msg.content && (
                       <div className="mt-2 pt-1.5 border-t border-borderWarm/60 flex items-center justify-between gap-2">
                         <span className="text-[10px] text-stoneMuted">

@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { Package, RefreshCw } from "lucide-react";
-import { API_BASE, api, getStoredToken } from "@/lib/api";
+import { api } from "@/lib/api";
 import type { OrderView } from "@/lib/types";
 import { LiveOrderInlineCard } from "./OrderCards";
 
@@ -17,28 +17,6 @@ export function OrdersScreen({
 }) {
   const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  const activeOrder = orders.find(
-    (o) => o.status !== "DELIVERED" && o.status !== "CANCELLED"
-  );
-
-  // Subscribe to real server SSE stream for active order
-  useEffect(() => {
-    if (!activeOrder) return;
-    const token = getStoredToken();
-    if (!token) return;
-    const url = `${API_BASE}/api/orders/${encodeURIComponent(activeOrder.order_id)}/stream?token=${encodeURIComponent(token)}`;
-    const es = new EventSource(url);
-    es.addEventListener("order_status", (e) => {
-      try {
-        const parsed = JSON.parse((e as MessageEvent).data) as OrderView;
-        onOrderUpdated(parsed);
-      } catch {
-        // ignore
-      }
-    });
-    return () => es.close();
-  }, [activeOrder?.order_id, onOrderUpdated]);
 
   const handleCancel = async (orderId: string) => {
     setCancellingId(orderId);
