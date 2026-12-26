@@ -3,6 +3,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -28,6 +29,22 @@ CITY_CENTERS: dict[str, tuple[float, float]] = {
 }
 
 SUPPORTED_DIETS: tuple[str, ...] = ("veg", "jain", "eggetarian", "nonveg")
+
+SUPPORTED_LLM_PROVIDERS: tuple[str, ...] = (
+    "gemini",
+    "openrouter",
+    "groq",
+    "openai",
+    "ollama",
+    "openai_compatible",
+)
+
+PROVIDER_DEFAULT_BASE_URLS: dict[str, str] = {
+    "openrouter": "https://openrouter.ai/api/v1",
+    "groq": "https://api.groq.com/openai/v1",
+    "ollama": "http://localhost:11434/v1",
+    "openai": "https://api.openai.com/v1",
+}
 
 CANONICAL_ALLERGENS: tuple[str, ...] = (
     "dairy",
@@ -134,12 +151,29 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = 1440
     eval_token_expire_minutes: int = 1440
 
+    # Primary LLM configuration (provider-independent)
     llm_provider: str = "gemini"
     llm_model: str = "gemini-2.5-flash"
     llm_api_key: str = ""
     llm_base_url: str = ""
-    llm_timeout_seconds: float = 35.0
-    agent_max_tool_steps: int = 8
+    llm_temperature: float = 0.2
+    llm_max_tokens: int = 2048
+    llm_timeout_seconds: float = 60.0
+    llm_max_tool_iterations: int = 10
+    # Backward-compatible legacy alias
+    agent_max_tool_steps: int | None = Field(default=None)
+    llm_max_retries: int = 2
+
+    # Optional secondary fallback provider (explicitly opt-in; never auto-switches to paid)
+    llm_fallback_enabled: bool = False
+    llm_fallback_provider: str = "gemini"
+    llm_fallback_model: str = ""
+    llm_fallback_api_key: str = ""
+    llm_fallback_base_url: str = ""
+
+    # Read-only catalogue caching (NEVER caches auth, carts, confirmations, or safety decisions)
+    catalogue_cache_ttl_seconds: float = 60.0
+    catalogue_cache_max_entries: int = 256
 
     mcp_base_url: str = "http://localhost:8000/mcp"
     web_origin: str = "http://localhost:3000"
@@ -151,7 +185,17 @@ class Settings(BaseSettings):
     high_value_threshold_inr: int = 2000
     confirmation_ttl_seconds: int = 300
     max_item_quantity: int = 50
+
+    # Public-service abuse protection
     eval_token_rate_limit_per_minute: int = 120
+    chat_rate_limit_per_minute: int = 60
+    auth_rate_limit_per_minute: int = 60
+
+    @property
+    def effective_max_tool_iterations(self) -> int:
+        if self.agent_max_tool_steps is not None:
+            return max(1, min(self.agent_max_tool_steps, 15))
+        return max(1, min(self.llm_max_tool_iterations, 15))
 
 
 @lru_cache

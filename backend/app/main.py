@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.routing import BaseRoute, Match
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -29,6 +30,15 @@ class ExactPathASGIRoute(BaseRoute):
         await self.app(scope, receive, send)
 
 
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        return response
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     app_mcp_server = build_mcp_server(stateless_http=True)
@@ -52,6 +62,7 @@ def create_app() -> FastAPI:
     if "http://127.0.0.1:3000" not in allowed_origins:
         allowed_origins.append("http://127.0.0.1:3000")
 
+    app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=allowed_origins,

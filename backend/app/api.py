@@ -12,6 +12,8 @@ from sse_starlette.sse import EventSourceResponse
 from backend.app.agent import approve_confirmation_action, run_genie_turn_stream
 from backend.app.auth import (
     authenticate_token,
+    check_auth_rate_limit,
+    check_chat_rate_limit,
     check_eval_rate_limit,
     create_evaluator_token,
     get_current_user,
@@ -22,6 +24,7 @@ from backend.app.auth import (
     signup_user,
     update_user_profile,
 )
+from backend.app.cache import get_cache_metrics
 from backend.app.commerce import (
     add_to_cart_service,
     build_cart_view,
@@ -40,6 +43,7 @@ from backend.app.commerce import (
 )
 from backend.app.config import CANONICAL_ALLERGENS, CITY_CENTERS, SUPPORTED_CITIES, SUPPORTED_DIETS, get_settings
 from backend.app.db import get_db
+from backend.app.llm_provider import is_fallback_llm_configured, is_primary_llm_configured
 from backend.app.mcp_server import invoke_mcp_tool_for_user
 from backend.app.models import Conversation, Dish, Order, Restaurant, User
 from backend.app.schemas import (
@@ -65,6 +69,7 @@ def health_check(db: Session = Depends(get_db)) -> dict[str, Any]:
     r_count = db.query(Restaurant).count()
     d_count = db.query(Dish).count()
     settings = get_settings()
+    cache_stats = get_cache_metrics()
     return {
         "ok": True,
         "service": "twiggy-genie-api",
@@ -73,6 +78,11 @@ def health_check(db: Session = Depends(get_db)) -> dict[str, Any]:
         "mcp_endpoint": "/mcp",
         "enforce_open_hours": settings.enforce_open_hours,
         "simulation_duration_seconds": settings.simulation_duration_seconds,
+        "llm_provider": settings.llm_provider,
+        "llm_model": settings.llm_model,
+        "llm_configured": is_primary_llm_configured(settings),
+        "fallback_configured": is_fallback_llm_configured(settings),
+        "cache_hit_rate_pct": cache_stats["overall_hit_rate_pct"],
     }
 
 
@@ -93,12 +103,14 @@ def get_metadata() -> dict[str, Any]:
 
 
 @router.post("/api/auth/signup", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
-def api_signup(req: SignupRequest, db: Session = Depends(get_db)) -> AuthResponse:
+def api_signup(req: SignupRequest, request: Request, db: Session = Depends(get_db)) -> AuthResponse:
+    check_auth_rate_limit(request)
     return signup_user(db, req)
 
 
 @router.post("/api/auth/login", response_model=AuthResponse)
-def api_login(req: LoginRequest, db: Session = Depends(get_db)) -> AuthResponse:
+def api_login(req: LoginRequest, request: Request, db: Session = Depends(get_db)) -> AuthResponse:
+    check_auth_rate_limit(request)
     return login_user(db, req)
 
 
@@ -331,7 +343,10 @@ async def api_stream_order_tracking(
                 break
             await asyncio.sleep(2.5)
 
-    return EventSourceResponse(event_gen())
+    return EventSourceResponse(
+        event_gen(),
+        headers={"X-Accel-Buffering": "no", "Cache-Control": "no-cache"},
+    )
 
 
 # =============================================================================
@@ -392,9 +407,11 @@ def api_get_conversation(
 @router.post("/api/chat")
 async def api_chat(
     req: ChatRequest,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    check_chat_rate_limit(request, user.id)
     if not req.stream:
         done_payload: dict[str, Any] = {}
         async for ev in run_genie_turn_stream(db, user, req.message, req.conversation_id):
@@ -406,7 +423,10 @@ async def api_chat(
         async for ev in run_genie_turn_stream(db, user, req.message, req.conversation_id):
             yield {"event": ev["event"], "data": json.dumps(ev["data"])}
 
-    return EventSourceResponse(sse_gen())
+    return EventSourceResponse(
+        sse_gen(),
+        headers={"X-Accel-Buffering": "no", "Cache-Control": "no-cache"},
+    )
 
 
 # =============================================================================

@@ -316,7 +316,7 @@ _BUDGET_RAISE_PATTERNS = [
 ]
 
 _ETA_PATTERNS = [
-    re.compile(r"\b(?:within|under|in|below|less than|max)\s*(\d{1,3})\s*(?:min|mins|minute|minutes)\b", re.I),
+    re.compile(r"\b(?:within|under|in|below|less than|max|arrive\s+in|deliver\s+in|ready\s+in)\s*(\d{1,3})\s*(?:min|mins|minute|minutes)\b", re.I),
     re.compile(r"\b(\d{1,3})\s*(?:min|mins|minute|minutes)\s*(?:ke\s+andar|mein|me|tak)\b", re.I),
 ]
 
@@ -460,11 +460,19 @@ _EXACT_NO_PHRASES: frozenset[str] = frozenset(
         "don't order",
         "dont order",
         "do not order",
+        "don't order yet",
+        "dont order yet",
+        "do not order yet",
+        "not yet",
+        "hold on",
         "don't place",
+        "dont place",
         "stop",
         "wait",
         "nahi",
         "nahin",
+        "abhi nahi",
+        "abhi mat karo",
         "mat karo",
         "order mat karo",
         "ruko",

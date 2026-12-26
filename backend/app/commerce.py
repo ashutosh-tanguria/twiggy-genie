@@ -10,6 +10,14 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from backend.app.cache import (
+    CachedDishRecord,
+    CachedRestaurantRecord,
+    catalogue_city_cache,
+    catalogue_restaurant_cache,
+    get_catalogue_generation,
+    read_query_cache,
+)
 from backend.app.config import get_settings
 from backend.app.db import is_postgres
 from backend.app.models import (
@@ -122,7 +130,85 @@ def _safe_dish_summary(
     }
 
 
-def _query_match_score(query: str | None, dish: Dish, restaurant: Restaurant) -> int:
+_QUERY_STOPWORDS: frozenset[str] = frozenset(
+    {
+        "the", "and", "for", "with", "without", "under", "below", "within", "above",
+        "food", "meal", "dish", "dishes", "khana", "item", "items", "please", "pls",
+        "some", "something", "anything", "want", "order", "get", "give", "show",
+        "light", "mild", "spicy", "teekha", "tikha", "quick", "fast", "jaldi",
+        "cheap", "cheaper", "sasta", "best", "good", "nice", "mast", "tasty", "kuch",
+        "bhai", "veg", "vegetarian", "jain", "nonveg", "lunch", "dinner", "breakfast",
+        "less", "more", "very", "no", "not", "se", "ke", "andar", "hai", "chahiye",
+        "mangwa", "do", "me", "mein", "bhi", "ek", "two", "one", "three",
+    }
+)
+
+
+def _to_cached_restaurant(rest: Restaurant) -> CachedRestaurantRecord:
+    return CachedRestaurantRecord(
+        id=rest.id,
+        name=rest.name,
+        city=rest.city,
+        cuisine=rest.cuisine,
+        lat=float(rest.lat),
+        lng=float(rest.lng),
+        rating=float(rest.rating),
+        open_hours=str(rest.open_hours),
+        is_open=bool(rest.is_open),
+        price_band=int(rest.price_band),
+        dishes=tuple(
+            CachedDishRecord(
+                id=d.id,
+                restaurant_id=d.restaurant_id,
+                name=d.name,
+                veg_type=d.veg_type,
+                jain_friendly=bool(d.jain_friendly),
+                spice_level=int(d.spice_level),
+                allergens=tuple(d.allergens or ()),
+                price=int(d.price),
+                prep_minutes=int(d.prep_minutes),
+                rating=float(d.rating),
+            )
+            for d in rest.dishes
+        ),
+    )
+
+
+def _load_city_catalogue(db: Session, city: str) -> tuple[CachedRestaurantRecord, ...]:
+    gen = get_catalogue_generation()
+    cache_key = (gen, city.lower())
+    cached = catalogue_city_cache.get(cache_key, clone=False)
+    if cached is not None:
+        return cached
+    rows = db.scalars(
+        select(Restaurant)
+        .options(selectinload(Restaurant.dishes))
+        .where(Restaurant.city == city)
+        .order_by(Restaurant.id)
+    ).all()
+    records = tuple(_to_cached_restaurant(r) for r in rows)
+    catalogue_city_cache.set(cache_key, records, clone=False)
+    return records
+
+
+def _load_restaurant_catalogue(db: Session, restaurant_id: str) -> CachedRestaurantRecord | None:
+    gen = get_catalogue_generation()
+    rid = restaurant_id.strip()
+    cache_key = (gen, rid)
+    cached = catalogue_restaurant_cache.get(cache_key, clone=False)
+    if cached is not None:
+        return cached
+    rest = db.scalar(
+        select(Restaurant).options(selectinload(Restaurant.dishes)).where(Restaurant.id == rid)
+    )
+    if rest is None:
+        return None
+    record = _to_cached_restaurant(rest)
+    catalogue_restaurant_cache.set(cache_key, record, clone=False)
+    return record
+
+
+def _query_match_score(query: str | None, dish: Dish | CachedDishRecord, restaurant: Restaurant | CachedRestaurantRecord) -> int:
     """Deterministic text match score: 0=exact dish, 1=dish substring, 2=restaurant/cuisine, 3=token match, 99=no match."""
     if not query or not query.strip():
         return 0
@@ -137,8 +223,17 @@ def _query_match_score(query: str | None, dish: Dish, restaurant: Restaurant) ->
         return 1
     if q in r_name or q in cuisine:
         return 2
-    # Handle common synonyms like 'dessert'/'sweet' -> Desserts cuisine, 'spicy' handled via spice_level
-    tokens = [t for t in q.split() if len(t) >= 2 and t not in {"the", "and", "for", "with", "food", "meal", "dish", "please", "some", "something", "light", "lunch", "dinner", "breakfast"}]
+    tokens = [t for t in q.split() if len(t) >= 2 and t not in _QUERY_STOPWORDS]
+    # Preserve short numeric identifiers like "7" in "Spice House 7" so numbered restaurant names never fuzzy-match unrelated venues
+    numeric_tokens = [t for t in q.split() if t.isdigit()]
+    if numeric_tokens:
+        haystack_exact = f"{d_name} {r_name}"
+        if all(
+            (tok in haystack_exact)
+            for tok in (*tokens, *numeric_tokens)
+        ):
+            return 3
+        return 99
     if not tokens:
         return 2
     haystack = f"{d_name} {r_name} {cuisine}"
@@ -234,29 +329,64 @@ def search_restaurants_service(
     if max_price is not None and max_price > 0:
         effective_dish_price_cap = min(effective_dish_price_cap, max_price)
 
-    restaurants = db.scalars(
-        select(Restaurant)
-        .options(selectinload(Restaurant.dishes))
-        .where(Restaurant.city == profile.city)
-        .order_by(Restaurant.id)
-    ).all()
+    # Policy-fingerprinted read-only query cache (disabled for explicit test clocks or live open-hour checks)
+    settings = get_settings()
+    use_query_cache = (now_utc is None) and (not settings.enforce_open_hours)
+    query_cache_key = None
+    if use_query_cache:
+        query_cache_key = (
+            "search",
+            get_catalogue_generation(),
+            profile.city,
+            round(float(profile.lat), 5),
+            round(float(profile.lng), 5),
+            policy.diet_label,
+            tuple(sorted(policy.excluded_allergens)),
+            policy.effective_budget,
+            remaining_budget,
+            bool(cart.items),
+            policy.max_eta_minutes,
+            (query or "").strip().lower(),
+            (cuisine or "").strip().lower(),
+            max_price,
+            min_rating,
+            spice_level,
+            min_spice_level,
+            max_spice_level,
+            qty,
+            bounded_limit,
+        )
+        cached_resp = read_query_cache.get(query_cache_key)
+        if cached_resp is not None:
+            return cached_resp
+
+    restaurants = _load_city_catalogue(db, profile.city)
 
     blocked_counts: dict[str, int] = {}
-    safe_matches: list[tuple[int, int, float, int, str, Restaurant, Dish]] = []
+    query_blocked_counts: dict[str, int] = {}
+    closed_matching_names: list[str] = []
+    safe_matches: list[tuple[int, int, float, int, str, CachedRestaurantRecord, CachedDishRecord]] = []
     # Near-miss candidates: ALWAYS strictly diet + allergen + city + open safe!
-    near_miss_budget: list[tuple[int, int, float, str, Restaurant, Dish]] = []
-    near_miss_eta: list[tuple[int, int, float, str, Restaurant, Dish]] = []
-    near_miss_cuisine_or_query: list[tuple[int, float, int, str, Restaurant, Dish]] = []
+    near_miss_budget: list[tuple[int, int, float, str, CachedRestaurantRecord, CachedDishRecord]] = []
+    near_miss_eta: list[tuple[int, int, float, str, CachedRestaurantRecord, CachedDishRecord]] = []
+    near_miss_cuisine_or_query: list[tuple[int, float, int, str, CachedRestaurantRecord, CachedDishRecord]] = []
 
-    def _bump(reason: str) -> None:
+    def _bump(reason: str, *, query_matched: bool = False) -> None:
         blocked_counts[reason] = blocked_counts.get(reason, 0) + 1
+        if query_matched:
+            query_blocked_counts[reason] = query_blocked_counts.get(reason, 0) + 1
 
     cuisine_norm = cuisine.strip().lower() if cuisine and cuisine.strip() else None
+    q_norm = query.strip().lower() if query and query.strip() else None
 
     for rest in restaurants:
         avail_err = check_restaurant_available(rest, profile.city, now_utc)
         if avail_err is not None:
             _bump(avail_err["code"])
+            if avail_err["code"] == "CLOSED_RESTAURANT" and q_norm and (
+                q_norm in rest.name.lower() or any(q_norm in d.name.lower() for d in rest.dishes)
+            ):
+                closed_matching_names.append(rest.name)
             continue
         if min_rating is not None and rest.rating < min_rating:
             _bump("RATING_TOO_LOW")
@@ -272,12 +402,12 @@ def search_restaurants_service(
             continue
 
         for dish in rest.dishes:
+            q_score = _query_match_score(query, dish, rest)
             safety_err = check_dish_safety(dish, policy)
             if safety_err is not None:
-                _bump(safety_err["code"])
+                _bump(safety_err["code"], query_matched=(q_score != 99))
                 continue
 
-            q_score = _query_match_score(query, dish, rest)
             if q_score == 99:
                 # Safe dish at open restaurant in city, just didn't match query text
                 _, _, eta = compute_eta_minutes(profile, rest, dish.prep_minutes)
@@ -361,21 +491,29 @@ def search_restaurants_service(
                 _safe_dish_summary(d, r, profile) for _, _, _, _, r, d in near_miss_budget[:3]
             ]
         else:
-            if blocked_counts.get("ALLERGEN_CONFLICT"):
+            effective_blocks = query_blocked_counts if q_norm else blocked_counts
+            if effective_blocks.get("ALLERGEN_CONFLICT"):
                 near_misses["reasons"].append(
                     {
                         "code": "ALLERGEN_CONFLICT",
                         "message": f"Matching dishes were blocked due to declared allergen exclusions ({', '.join(sorted(policy.excluded_allergens))}).",
                     }
                 )
-            if blocked_counts.get("DIET_CONFLICT") or blocked_counts.get("JAIN_CONFLICT"):
+            if effective_blocks.get("DIET_CONFLICT") or effective_blocks.get("JAIN_CONFLICT"):
                 near_misses["reasons"].append(
                     {
                         "code": "DIET_CONFLICT",
                         "message": f"Matching dishes were blocked due to your {policy.diet_label} diet policy.",
                     }
                 )
-            if blocked_counts.get("CLOSED_RESTAURANT"):
+            if closed_matching_names:
+                near_misses["reasons"].append(
+                    {
+                        "code": "CLOSED_RESTAURANT",
+                        "message": f"Matching restaurant(s) currently closed: {', '.join(closed_matching_names[:3])}.",
+                    }
+                )
+            elif not q_norm and blocked_counts.get("CLOSED_RESTAURANT"):
                 near_misses["reasons"].append(
                     {
                         "code": "CLOSED_RESTAURANT",
@@ -401,7 +539,7 @@ def search_restaurants_service(
                     break
             near_misses["alternatives"] = alts
 
-    return {
+    response_payload = {
         "ok": True,
         "city": profile.city,
         "applied_constraints": {
@@ -417,6 +555,9 @@ def search_restaurants_service(
         "near_miss": near_misses,
         "allergen_note": ALLERGEN_DISCLAIMER,
     }
+    if use_query_cache and query_cache_key is not None:
+        read_query_cache.set(query_cache_key, response_payload, ttl_seconds=settings.catalogue_cache_ttl_seconds)
+    return response_payload
 
 
 def get_menu_service(
@@ -435,9 +576,7 @@ def get_menu_service(
 ) -> dict[str, Any]:
     profile = user.profile
     cart = _get_or_create_cart(db, user)
-    restaurant = db.scalar(
-        select(Restaurant).options(selectinload(Restaurant.dishes)).where(Restaurant.id == restaurant_id.strip())
-    )
+    restaurant = _load_restaurant_catalogue(db, restaurant_id)
     if restaurant is None:
         return {
             "ok": False,
@@ -471,6 +610,28 @@ def get_menu_service(
         filter_max_eta=max_eta_minutes,
     )
 
+    settings = get_settings()
+    use_menu_cache = (now_utc is None) and (not settings.enforce_open_hours)
+    menu_cache_key = None
+    if use_menu_cache:
+        menu_cache_key = (
+            "menu",
+            get_catalogue_generation(),
+            restaurant.id,
+            round(float(profile.lat), 5),
+            round(float(profile.lng), 5),
+            policy.diet_label,
+            tuple(sorted(policy.excluded_allergens)),
+            policy.effective_budget,
+            policy.max_eta_minutes,
+            (query or "").strip().lower(),
+            min_spice_level,
+            max_spice_level,
+        )
+        cached_menu = read_query_cache.get(menu_cache_key)
+        if cached_menu is not None:
+            return cached_menu
+
     eligible: list[dict[str, Any]] = []
     blocked_summary: dict[str, int] = {}
     for dish in sorted(restaurant.dishes, key=lambda d: (d.price, -d.rating, d.id)):
@@ -495,7 +656,7 @@ def get_menu_service(
 
     min_prep = min((d["prep_minutes"] for d in eligible), default=15)
     dist_km, travel_mins, eta_mins = compute_eta_minutes(profile, restaurant, min_prep)
-    return {
+    menu_payload = {
         "ok": True,
         "restaurant": {
             "restaurant_id": restaurant.id,
@@ -521,6 +682,9 @@ def get_menu_service(
         "blocked_counts": blocked_summary,
         "allergen_note": ALLERGEN_DISCLAIMER,
     }
+    if use_menu_cache and menu_cache_key is not None:
+        read_query_cache.set(menu_cache_key, menu_payload, ttl_seconds=settings.catalogue_cache_ttl_seconds)
+    return menu_payload
 
 
 def build_cart_view(db: Session, user: User, now_utc: datetime | None = None) -> dict[str, Any]:

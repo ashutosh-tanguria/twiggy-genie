@@ -21,6 +21,7 @@ dependencies = [
     "openai>=1.59.0,<3.0.0",
     "google-genai>=1.0.0,<2.0.0",
     "sse-starlette>=2.2.1,<4.0.0",
+    "langgraph>=0.3.0,<1.0.0",
 ]
 
 [project.optional-dependencies]

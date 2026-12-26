@@ -28,6 +28,26 @@ from backend.app.schemas import (
 _password_hasher = PasswordHasher()
 _bearer_scheme = HTTPBearer(auto_error=False)
 _eval_rate_buckets: dict[str, deque[float]] = defaultdict(deque)
+_chat_rate_buckets: dict[str, deque[float]] = defaultdict(deque)
+_auth_rate_buckets: dict[str, deque[float]] = defaultdict(deque)
+
+
+def _check_bucket_rate_limit(
+    buckets: dict[str, deque[float]],
+    key: str,
+    limit: int,
+    message: str,
+) -> None:
+    now = time.monotonic()
+    bucket = buckets[key]
+    while bucket and now - bucket[0] > 60.0:
+        bucket.popleft()
+    if len(bucket) >= limit:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={"ok": False, "code": "RATE_LIMITED", "message": message},
+        )
+    bucket.append(now)
 
 
 def hash_password(password: str) -> str:
@@ -201,16 +221,34 @@ def login_user(db: Session, req: LoginRequest) -> AuthResponse:
 def check_eval_rate_limit(request: Request) -> None:
     limit = get_settings().eval_token_rate_limit_per_minute
     client_ip = request.client.host if request.client else "unknown"
-    now = time.monotonic()
-    bucket = _eval_rate_buckets[client_ip]
-    while bucket and now - bucket[0] > 60.0:
-        bucket.popleft()
-    if len(bucket) >= limit:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail={"ok": False, "code": "RATE_LIMITED", "message": "Too many evaluation token requests. Retry shortly."},
-        )
-    bucket.append(now)
+    _check_bucket_rate_limit(
+        _eval_rate_buckets,
+        client_ip,
+        limit,
+        "Too many evaluation token requests. Retry shortly.",
+    )
+
+
+def check_chat_rate_limit(request: Request, user_id: str) -> None:
+    limit = get_settings().chat_rate_limit_per_minute
+    client_ip = request.client.host if request.client else "unknown"
+    _check_bucket_rate_limit(
+        _chat_rate_buckets,
+        f"{client_ip}:{user_id}",
+        limit,
+        "Too many chat requests in a minute. Please wait a few seconds.",
+    )
+
+
+def check_auth_rate_limit(request: Request) -> None:
+    limit = get_settings().auth_rate_limit_per_minute
+    client_ip = request.client.host if request.client else "unknown"
+    _check_bucket_rate_limit(
+        _auth_rate_buckets,
+        client_ip,
+        limit,
+        "Too many authentication attempts. Please retry shortly.",
+    )
 
 
 def create_evaluator_token(db: Session, req: EvalTokenRequest) -> str:

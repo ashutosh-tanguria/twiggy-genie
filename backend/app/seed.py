@@ -6,6 +6,7 @@ from pathlib import Path
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from backend.app.cache import invalidate_catalogue_caches
 from backend.app.config import CANONICAL_ALLERGENS, DATA_DIR, SUPPORTED_CITIES
 from backend.app.models import Dish, Restaurant
 
@@ -114,6 +115,7 @@ def seed_catalogue(db: Session, data_dir: Path = DATA_DIR) -> dict[str, int]:
             obj.rating = float(d["rating"])
 
     db.commit()
+    invalidate_catalogue_caches()
 
     total_r = db.scalar(select(func.count(Restaurant.id))) or 0
     total_d = db.scalar(select(func.count(Dish.id))) or 0
