@@ -1,0 +1,305 @@
+from __future__ import annotations
+
+import time
+import uuid
+from collections import defaultdict, deque
+from datetime import UTC, datetime, timedelta
+
+import jwt
+from argon2 import PasswordHasher
+from argon2.exceptions import VerifyMismatchError
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from backend.app.config import CITY_CENTERS, get_settings
+from backend.app.db import get_db
+from backend.app.models import Cart, Confirmation, Profile, RevokedToken, User, utcnow
+from backend.app.schemas import (
+    AuthResponse,
+    EvalTokenRequest,
+    LoginRequest,
+    ProfileResponse,
+    ProfileUpdateRequest,
+    SignupRequest,
+)
+
+_password_hasher = PasswordHasher()
+_bearer_scheme = HTTPBearer(auto_error=False)
+_eval_rate_buckets: dict[str, deque[float]] = defaultdict(deque)
+
+
+def hash_password(password: str) -> str:
+    return _password_hasher.hash(password)
+
+
+def verify_password(password: str, password_hash: str | None) -> bool:
+    if not password_hash:
+        return False
+    try:
+        return _password_hasher.verify(password_hash, password)
+    except VerifyMismatchError:
+        return False
+
+
+def create_access_token(user_id: str, *, is_evaluator: bool = False) -> tuple[str, int]:
+    settings = get_settings()
+    ttl_minutes = settings.eval_token_expire_minutes if is_evaluator else settings.jwt_expire_minutes
+    now = utcnow()
+    exp = now + timedelta(minutes=ttl_minutes)
+    payload = {
+        "sub": user_id,
+        "jti": str(uuid.uuid4()),
+        "typ": "eval" if is_evaluator else "access",
+        "iat": int(now.timestamp()),
+        "exp": int(exp.timestamp()),
+    }
+    token = jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
+    return token, ttl_minutes * 60
+
+
+def decode_token(token: str) -> dict:
+    settings = get_settings()
+    try:
+        payload = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+    except jwt.ExpiredSignatureError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"ok": False, "code": "AUTH_EXPIRED", "message": "Authentication token has expired."},
+        ) from exc
+    except jwt.InvalidTokenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"ok": False, "code": "AUTH_REQUIRED", "message": "Invalid authentication token."},
+        ) from exc
+    if not payload.get("sub") or not payload.get("jti"):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"ok": False, "code": "AUTH_REQUIRED", "message": "Malformed authentication token."},
+        )
+    return payload
+
+
+def authenticate_token(db: Session, token: str) -> tuple[User, dict]:
+    payload = decode_token(token)
+    jti = str(payload["jti"])
+    revoked = db.get(RevokedToken, jti)
+    if revoked is not None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"ok": False, "code": "AUTH_REVOKED", "message": "Token has been revoked."},
+        )
+    user = db.scalar(
+        select(User).options(selectinload(User.profile), selectinload(User.cart)).where(User.id == payload["sub"])
+    )
+    if user is None or user.profile is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"ok": False, "code": "AUTH_REQUIRED", "message": "Authenticated user not found."},
+        )
+    return user, payload
+
+
+def revoke_token(db: Session, payload: dict) -> None:
+    jti = str(payload["jti"])
+    exp_ts = int(payload.get("exp", int(utcnow().timestamp()) + 3600))
+    if db.get(RevokedToken, jti) is None:
+        db.add(RevokedToken(jti=jti, expires_at=datetime.fromtimestamp(exp_ts, tz=UTC)))
+        db.commit()
+
+
+def get_current_user_and_payload(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+    db: Session = Depends(get_db),
+) -> tuple[User, dict]:
+    if credentials is None or credentials.scheme.lower() != "bearer" or not credentials.credentials:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"ok": False, "code": "AUTH_REQUIRED", "message": "Missing bearer authentication token."},
+        )
+    return authenticate_token(db, credentials.credentials)
+
+
+def get_current_user(auth: tuple[User, dict] = Depends(get_current_user_and_payload)) -> User:
+    return auth[0]
+
+
+def profile_to_response(user: User) -> ProfileResponse:
+    p = user.profile
+    return ProfileResponse(
+        user_id=user.id,
+        email=user.email,
+        name=user.name,
+        city=p.city,
+        address=p.address,
+        lat=p.lat,
+        lng=p.lng,
+        diet=p.diet,
+        allergens=list(p.allergens or []),
+        default_budget=p.default_budget,
+        version=p.version,
+        is_evaluator=user.is_evaluator,
+    )
+
+
+def signup_user(db: Session, req: SignupRequest) -> AuthResponse:
+    email_norm = req.email.strip().lower()
+    existing = db.scalar(select(User).where(User.email == email_norm))
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"ok": False, "code": "EMAIL_EXISTS", "message": "An account with this email already exists."},
+        )
+    default_lat, default_lng = CITY_CENTERS[req.city]
+    lat = req.lat if req.lat is not None else default_lat
+    lng = req.lng if req.lng is not None else default_lng
+
+    user = User(
+        email=email_norm,
+        name=req.name.strip(),
+        password_hash=hash_password(req.password),
+        is_evaluator=False,
+    )
+    db.add(user)
+    db.flush()
+
+    profile = Profile(
+        user_id=user.id,
+        city=req.city,
+        address=req.address.strip(),
+        lat=lat,
+        lng=lng,
+        diet=req.diet,
+        allergens=list(req.allergens),
+        default_budget=req.default_budget,
+        version=1,
+    )
+    cart = Cart(user_id=user.id, version=1, restrictions={})
+    db.add(profile)
+    db.add(cart)
+    db.commit()
+    db.refresh(user)
+    user.profile = profile
+
+    token, expires_in = create_access_token(user.id, is_evaluator=False)
+    return AuthResponse(token=token, expires_in=expires_in, profile=profile_to_response(user))
+
+
+def login_user(db: Session, req: LoginRequest) -> AuthResponse:
+    email_norm = req.email.strip().lower()
+    user = db.scalar(select(User).options(selectinload(User.profile)).where(User.email == email_norm))
+    if user is None or user.is_evaluator or not verify_password(req.password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"ok": False, "code": "INVALID_CREDENTIALS", "message": "Invalid email or password."},
+        )
+    token, expires_in = create_access_token(user.id, is_evaluator=False)
+    return AuthResponse(token=token, expires_in=expires_in, profile=profile_to_response(user))
+
+
+def check_eval_rate_limit(request: Request) -> None:
+    limit = get_settings().eval_token_rate_limit_per_minute
+    client_ip = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    bucket = _eval_rate_buckets[client_ip]
+    while bucket and now - bucket[0] > 60.0:
+        bucket.popleft()
+    if len(bucket) >= limit:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail={"ok": False, "code": "RATE_LIMITED", "message": "Too many evaluation token requests. Retry shortly."},
+        )
+    bucket.append(now)
+
+
+def create_evaluator_token(db: Session, req: EvalTokenRequest) -> str:
+    """Create a fresh, isolated evaluator user with deterministic city-centre coordinates."""
+    uid = str(uuid.uuid4())
+    lat, lng = CITY_CENTERS[req.city]
+    user = User(
+        id=uid,
+        email=f"eval-{uid}@eval.twiggy.local",
+        name=f"Evaluator ({req.city})",
+        password_hash=None,
+        is_evaluator=True,
+    )
+    db.add(user)
+    db.flush()
+
+    profile = Profile(
+        user_id=user.id,
+        city=req.city,
+        address=f"{req.city} City Centre (Simulated Eval Address)",
+        lat=lat,
+        lng=lng,
+        diet=req.diet,
+        allergens=list(req.allergens),
+        default_budget=req.budget,
+        version=1,
+    )
+    cart = Cart(user_id=user.id, version=1, restrictions={})
+    db.add(profile)
+    db.add(cart)
+    db.commit()
+
+    token, _ = create_access_token(user.id, is_evaluator=True)
+    return token
+
+
+def invalidate_pending_confirmations(db: Session, user_id: str) -> int:
+    now = utcnow()
+    rows = db.scalars(
+        select(Confirmation).where(
+            Confirmation.user_id == user_id,
+            Confirmation.consumed_at.is_(None),
+            Confirmation.invalidated_at.is_(None),
+        )
+    ).all()
+    for row in rows:
+        row.invalidated_at = now
+    return len(rows)
+
+
+def update_user_profile(db: Session, user: User, req: ProfileUpdateRequest) -> ProfileResponse:
+    p = user.profile
+    safety_changed = False
+
+    if req.name is not None:
+        user.name = req.name.strip()
+    if req.city is not None and req.city != p.city:
+        p.city = req.city
+        if req.lat is None and req.lng is None:
+            p.lat, p.lng = CITY_CENTERS[req.city]
+        safety_changed = True
+    if req.address is not None and req.address.strip() != p.address:
+        p.address = req.address.strip()
+        safety_changed = True
+    if req.lat is not None:
+        p.lat = req.lat
+        safety_changed = True
+    if req.lng is not None:
+        p.lng = req.lng
+        safety_changed = True
+    if req.diet is not None and req.diet != p.diet:
+        p.diet = req.diet
+        safety_changed = True
+    if req.allergens is not None and sorted(req.allergens) != sorted(p.allergens or []):
+        p.allergens = sorted(req.allergens)
+        safety_changed = True
+    if req.default_budget is not None and req.default_budget != p.default_budget:
+        p.default_budget = req.default_budget
+        safety_changed = True
+
+    if safety_changed:
+        p.version += 1
+        p.updated_at = utcnow()
+        invalidate_pending_confirmations(db, user.id)
+        if user.cart is not None:
+            user.cart.version += 1
+            user.cart.updated_at = utcnow()
+
+    db.commit()
+    db.refresh(user)
+    db.refresh(p)
+    return profile_to_response(user)

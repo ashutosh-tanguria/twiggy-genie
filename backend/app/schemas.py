@@ -1,0 +1,215 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+from backend.app.config import ALLERGEN_ALIASES, CANONICAL_ALLERGENS, SUPPORTED_CITIES, SUPPORTED_DIETS
+
+
+def normalize_city(value: str) -> str:
+    cleaned = value.strip()
+    for city in SUPPORTED_CITIES:
+        if city.lower() == cleaned.lower():
+            return city
+    # Handle common city aliases gracefully while validating against supported set
+    aliases = {"bangalore": "Bengaluru", "bombay": "Mumbai", "madras": "Chennai", "new delhi": "Delhi"}
+    if cleaned.lower() in aliases:
+        return aliases[cleaned.lower()]
+    raise ValueError(f"Unsupported city '{value}'. Supported cities: {', '.join(SUPPORTED_CITIES)}")
+
+
+def normalize_diet(value: str) -> str:
+    cleaned = value.strip().lower().replace("-", "").replace("_", "").replace(" ", "")
+    mapping = {
+        "veg": "veg",
+        "vegetarian": "veg",
+        "jain": "jain",
+        "eggetarian": "eggetarian",
+        "egg": "eggetarian",
+        "nonveg": "nonveg",
+        "nonvegetarian": "nonveg",
+    }
+    if cleaned not in mapping:
+        raise ValueError(f"Unsupported diet '{value}'. Supported diets: {', '.join(SUPPORTED_DIETS)}")
+    return mapping[cleaned]
+
+
+def normalize_allergens(values: list[str] | None) -> list[str]:
+    if not values:
+        return []
+    result: set[str] = set()
+    unknown: list[str] = []
+    for raw in values:
+        key = raw.strip().lower().replace("-", "_")
+        if not key:
+            continue
+        if key in ALLERGEN_ALIASES:
+            result.add(ALLERGEN_ALIASES[key])
+        elif key.replace("_", " ") in ALLERGEN_ALIASES:
+            result.add(ALLERGEN_ALIASES[key.replace("_", " ")])
+        else:
+            unknown.append(raw)
+    if unknown:
+        raise ValueError(
+            f"Unsupported allergen(s): {', '.join(unknown)}. Supported allergens: {', '.join(CANONICAL_ALLERGENS)}"
+        )
+    return sorted(result)
+
+
+class SignupRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+    city: str = "Bengaluru"
+    address: str = Field(default="City Centre", min_length=2, max_length=300)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    diet: str = "veg"
+    allergens: list[str] = Field(default_factory=list)
+    default_budget: int = Field(default=500, ge=50, le=100000)
+
+    @field_validator("city")
+    @classmethod
+    def _v_city(cls, v: str) -> str:
+        return normalize_city(v)
+
+    @field_validator("diet")
+    @classmethod
+    def _v_diet(cls, v: str) -> str:
+        return normalize_diet(v)
+
+    @field_validator("allergens")
+    @classmethod
+    def _v_allergens(cls, v: list[str]) -> list[str]:
+        return normalize_allergens(v)
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+
+
+class EvalTokenRequest(BaseModel):
+    diet: str
+    allergens: list[str] = Field(default_factory=list)
+    city: str
+    budget: int = Field(default=500, gt=0, le=100000)
+
+    @field_validator("city")
+    @classmethod
+    def _v_city(cls, v: str) -> str:
+        return normalize_city(v)
+
+    @field_validator("diet")
+    @classmethod
+    def _v_diet(cls, v: str) -> str:
+        return normalize_diet(v)
+
+    @field_validator("allergens")
+    @classmethod
+    def _v_allergens(cls, v: list[str]) -> list[str]:
+        return normalize_allergens(v)
+
+
+class EvalTokenResponse(BaseModel):
+    token: str
+
+
+class ProfileResponse(BaseModel):
+    user_id: str
+    email: str
+    name: str
+    city: str
+    address: str
+    lat: float
+    lng: float
+    diet: str
+    allergens: list[str]
+    default_budget: int
+    version: int
+    is_evaluator: bool = False
+
+
+class AuthResponse(BaseModel):
+    token: str
+    token_type: str = "bearer"
+    expires_in: int
+    profile: ProfileResponse
+
+
+class ProfileUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    city: str | None = None
+    address: str | None = Field(default=None, min_length=2, max_length=300)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    diet: str | None = None
+    allergens: list[str] | None = None
+    default_budget: int | None = Field(default=None, ge=50, le=100000)
+
+    @field_validator("city")
+    @classmethod
+    def _v_city(cls, v: str | None) -> str | None:
+        return normalize_city(v) if v is not None else None
+
+    @field_validator("diet")
+    @classmethod
+    def _v_diet(cls, v: str | None) -> str | None:
+        return normalize_diet(v) if v is not None else None
+
+    @field_validator("allergens")
+    @classmethod
+    def _v_allergens(cls, v: list[str] | None) -> list[str] | None:
+        return normalize_allergens(v) if v is not None else None
+
+
+class PolicyError(BaseModel):
+    ok: Literal[False] = False
+    code: str
+    message: str
+    details: dict[str, Any] = Field(default_factory=dict)
+    retryable: bool = False
+
+
+class AddToCartRequest(BaseModel):
+    dish_id: str = Field(min_length=1, max_length=32)
+    quantity: int = Field(default=1)
+
+
+class UpdateCartItemRequest(BaseModel):
+    dish_id: str = Field(min_length=1, max_length=32)
+    quantity: int
+
+
+class RemoveFromCartRequest(BaseModel):
+    dish_id: str = Field(min_length=1, max_length=32)
+
+
+class PlaceOrderRequest(BaseModel):
+    confirmation_id: str = Field(min_length=1, max_length=128)
+    acknowledge_high_value: bool = False
+
+
+class ApproveOrderRequest(BaseModel):
+    confirmation_id: str = Field(min_length=1, max_length=128)
+    conversation_id: str | None = None
+    confirm_high_value_step: bool = False
+
+
+class SetOrderBudgetRequest(BaseModel):
+    max_budget: int = Field(ge=50, le=100000)
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+    conversation_id: str | None = None
+    stream: bool = True
+
+
+class OrderTimelineStep(BaseModel):
+    status: str
+    label: str
+    reached: bool
+    timestamp: datetime | None = None

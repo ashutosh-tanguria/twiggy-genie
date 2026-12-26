@@ -1,0 +1,52 @@
+[project]
+name = "twiggy-genie"
+version = "1.0.0"
+description = "Twiggy Genie — AI-native food commerce platform with authenticated remote MCP server and deterministic safety"
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "fastapi>=0.115.6,<1.0.0",
+    "uvicorn[standard]>=0.34.0,<1.0.0",
+    "sqlalchemy>=2.0.36,<3.0.0",
+    "alembic>=1.14.0,<2.0.0",
+    "psycopg[binary]>=3.2.3,<4.0.0",
+    "pydantic>=2.10.4,<3.0.0",
+    "pydantic-settings>=2.7.0,<3.0.0",
+    "email-validator>=2.2.0,<3.0.0",
+    "mcp>=1.9.0,<2.0.0",
+    "pyjwt>=2.10.1,<3.0.0",
+    "argon2-cffi>=23.1.0,<26.0.0",
+    "httpx>=0.28.1,<1.0.0",
+    "python-dotenv>=1.0.1,<2.0.0",
+    "openai>=1.59.0,<3.0.0",
+    "google-genai>=1.0.0,<2.0.0",
+    "sse-starlette>=2.2.1,<4.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.4,<9.0.0",
+    "pytest-asyncio>=0.25.0,<1.0.0",
+    "ruff>=0.8.4,<1.0.0",
+    "pgserver>=0.1.3,<1.0.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["backend*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["backend/tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"evals/run_evals.py" = ["E402"]
+"scripts/seed.py" = ["E402"]
