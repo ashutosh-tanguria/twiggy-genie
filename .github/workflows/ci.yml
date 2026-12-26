@@ -81,7 +81,7 @@ jobs:
           pats = [re.compile(r'sk-or-v1-[A-Za-z0-9]{16,}'), re.compile(r'AIzaSy[A-Za-z0-9_-]{20,}'), re.compile(r'gsk_[A-Za-z0-9]{20,}')]
           hits = []
           for p in pathlib.Path('.').rglob('*'):
-              if any(x in p.parts for x in ('.git', '.venv', 'node_modules', '.next')) or not p.is_file():
+              if any(x in p.parts for x in ('.git', '.venv', 'node_modules', '.next', '__pycache__', '.pytest_cache')) or not p.is_file():
                   continue
               if p.name in ('test_release_engineering.py',):
                   continue
