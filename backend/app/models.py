@@ -57,6 +57,7 @@ class Profile(Base):
     allergens: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     default_budget: Mapped[int] = mapped_column(Integer, nullable=False, default=500)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    preferences_cleared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
 
     user: Mapped[User] = relationship("User", back_populates="profile")
@@ -100,6 +101,10 @@ class Dish(Base):
     rating: Mapped[float] = mapped_column(Float, nullable=False)
 
     restaurant: Mapped[Restaurant] = relationship("Restaurant", back_populates="dishes")
+
+    __table_args__ = (
+        Index("ix_dishes_restaurant_veg_price", "restaurant_id", "veg_type", "price"),
+    )
 
 
 class Cart(Base):
@@ -154,6 +159,10 @@ class Confirmation(Base):
     order_id: Mapped[str | None] = mapped_column(String(36), nullable=True, unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
+    __table_args__ = (
+        Index("ix_confirmations_cart_active", "cart_id", "consumed_at", "invalidated_at"),
+    )
+
 
 class Order(Base):
     __tablename__ = "orders"
@@ -173,6 +182,10 @@ class Order(Base):
 
     user: Mapped[User] = relationship("User", back_populates="orders")
     items: Mapped[list[OrderItem]] = relationship("OrderItem", back_populates="order", cascade="all, delete-orphan", order_by="OrderItem.id")
+
+    __table_args__ = (
+        Index("ix_orders_user_placed", "user_id", "placed_at"),
+    )
 
 
 class OrderItem(Base):
@@ -214,6 +227,10 @@ class ChatMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
 
     conversation: Mapped[Conversation] = relationship("Conversation", back_populates="messages")
+
+    __table_args__ = (
+        Index("ix_chat_messages_conv_id", "conversation_id", "id"),
+    )
 
 
 class RevokedToken(Base):

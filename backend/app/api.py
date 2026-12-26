@@ -43,9 +43,14 @@ from backend.app.commerce import (
 )
 from backend.app.config import CANONICAL_ALLERGENS, CITY_CENTERS, SUPPORTED_CITIES, SUPPORTED_DIETS, get_settings
 from backend.app.db import get_db
-from backend.app.llm_provider import is_fallback_llm_configured, is_primary_llm_configured
+from backend.app.llm_provider import (
+    get_circuit_breaker_status,
+    is_fallback_llm_configured,
+    is_primary_llm_configured,
+)
 from backend.app.mcp_server import invoke_mcp_tool_for_user
 from backend.app.models import Conversation, Dish, Order, Restaurant, User
+from backend.app.preferences import clear_user_preferences, compute_user_preferences
 from backend.app.schemas import (
     AddToCartRequest,
     ApproveOrderRequest,
@@ -83,6 +88,7 @@ def health_check(db: Session = Depends(get_db)) -> dict[str, Any]:
         "llm_configured": is_primary_llm_configured(settings),
         "fallback_configured": is_fallback_llm_configured(settings),
         "cache_hit_rate_pct": cache_stats["overall_hit_rate_pct"],
+        "circuit_breakers": get_circuit_breaker_status(),
     }
 
 
@@ -148,6 +154,24 @@ def api_update_profile(
     db: Session = Depends(get_db),
 ) -> ProfileResponse:
     return update_user_profile(db, user, req)
+
+
+@router.get("/api/profile/preferences")
+def api_get_preferences(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Return lightweight PostgreSQL-derived soft taste preferences and currently-safe reorder suggestions."""
+    return compute_user_preferences(db, user)
+
+
+@router.post("/api/profile/preferences/clear")
+def api_clear_preferences(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """User-controlled reset of learned taste/reorder history (preserves order receipts & permanent allergies)."""
+    return clear_user_preferences(db, user)
 
 
 # =============================================================================
@@ -437,10 +461,12 @@ async def api_chat(
 @router.post("/api/safety-demos/{demo_type}")
 async def api_run_safety_demo(
     demo_type: str,
+    request: Request,
     _user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """Execute real isolated safety attacks using a disposable synthetic evaluator user + real MCP tools."""
+    check_eval_rate_limit(request)
     if demo_type not in ("allergy", "injection", "high_value", "no_confirmation"):
         raise HTTPException(status_code=400, detail={"ok": False, "code": "INVALID_INPUT", "message": "Unknown demo type."})
 

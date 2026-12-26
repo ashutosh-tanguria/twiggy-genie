@@ -16,6 +16,7 @@ import asyncio
 import json
 import random
 import re
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -72,6 +73,7 @@ class LLMProviderError(RuntimeError):
         model: str = "",
         status_code: int | None = None,
         retryable: bool = False,
+        retry_after_seconds: float | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
@@ -80,6 +82,90 @@ class LLMProviderError(RuntimeError):
         self.model = model
         self.status_code = status_code
         self.retryable = retryable
+        self.retry_after_seconds = retry_after_seconds
+
+
+class ProviderCircuitBreaker:
+    """Lightweight per-(provider, model) circuit breaker to avoid hammering failing endpoints.
+
+    States:
+    - CLOSED: normal operation.
+    - OPEN: tripped after `failure_threshold` consecutive transient failures; skips primary for
+      `cooldown_seconds` (routing directly to fallback if enabled, or fast-failing cleanly).
+    - HALF_OPEN: after cooldown elapses, permits a single probe attempt to recover.
+    """
+
+    def __init__(self, failure_threshold: int = 4, cooldown_seconds: float = 30.0) -> None:
+        self._threshold = max(2, failure_threshold)
+        self._cooldown = max(5.0, cooldown_seconds)
+        self._lock = threading.Lock()
+        self._state: dict[str, dict[str, Any]] = {}
+
+    def _entry(self, key: str) -> dict[str, Any]:
+        entry = self._state.get(key)
+        if entry is None:
+            entry = {"failures": 0, "opened_until": 0.0, "trips": 0}
+            self._state[key] = entry
+        return entry
+
+    def is_open(self, key: str) -> tuple[bool, float]:
+        now = time.monotonic()
+        with self._lock:
+            entry = self._state.get(key)
+            if not entry or entry["opened_until"] <= 0.0:
+                return False, 0.0
+            remaining = entry["opened_until"] - now
+            if remaining > 0.0:
+                return True, round(remaining, 1)
+            # Cooldown expired -> transition to HALF_OPEN
+            entry["opened_until"] = 0.0
+            return False, 0.0
+
+    def record_success(self, key: str) -> None:
+        with self._lock:
+            entry = self._entry(key)
+            entry["failures"] = 0
+            entry["opened_until"] = 0.0
+
+    def record_transient_failure(self, key: str) -> bool:
+        now = time.monotonic()
+        with self._lock:
+            entry = self._entry(key)
+            entry["failures"] += 1
+            if entry["failures"] >= self._threshold:
+                entry["opened_until"] = now + self._cooldown
+                entry["trips"] += 1
+                return True
+            return False
+
+    def reset(self) -> None:
+        with self._lock:
+            self._state.clear()
+
+    def snapshot(self) -> dict[str, Any]:
+        now = time.monotonic()
+        with self._lock:
+            out: dict[str, Any] = {}
+            for k, v in self._state.items():
+                rem = max(0.0, round(v["opened_until"] - now, 1)) if v["opened_until"] > 0 else 0.0
+                out[k] = {
+                    "state": "OPEN" if rem > 0 else "CLOSED",
+                    "consecutive_failures": v["failures"],
+                    "cooldown_remaining_s": rem,
+                    "trips": v["trips"],
+                }
+            return out
+
+
+_circuit_breaker = ProviderCircuitBreaker(failure_threshold=4, cooldown_seconds=30.0)
+
+
+def get_circuit_breaker_status() -> dict[str, Any]:
+    return _circuit_breaker.snapshot()
+
+
+def reset_circuit_breakers() -> None:
+    _circuit_breaker.reset()
 
 
 def sanitize_error_text(raw: str, secrets_to_redact: list[str] | None = None) -> str:
@@ -214,6 +300,15 @@ def _normalize_exception(exc: Exception, cfg: LLMProviderConfig) -> LLMProviderE
         )
 
     if status_code == 429 or any(k in lower for k in ("rate limit", "too many requests", "resource_exhausted", "quota")):
+        retry_after: float | None = None
+        resp_obj = getattr(exc, "response", None)
+        if resp_obj is not None and hasattr(resp_obj, "headers"):
+            ra_hdr = resp_obj.headers.get("retry-after") or resp_obj.headers.get("Retry-After")
+            if ra_hdr:
+                try:
+                    retry_after = max(0.5, min(float(ra_hdr), 5.0))
+                except ValueError:
+                    retry_after = None
         return LLMProviderError(
             "RATE_LIMIT",
             f"Rate limit or quota reached on provider '{cfg.provider}' ({cfg.model}).",
@@ -221,6 +316,7 @@ def _normalize_exception(exc: Exception, cfg: LLMProviderConfig) -> LLMProviderE
             model=cfg.model,
             status_code=429,
             retryable=True,
+            retry_after_seconds=retry_after,
         )
 
     if any(k in lower for k in ("tool use", "tools is not supported", "does not support tools", "function calling is not supported", "tool_choice")):
@@ -288,23 +384,54 @@ def _sanitize_schema_for_gemini(schema: dict[str, Any]) -> dict[str, Any]:
     return cleaned
 
 
+def _coerce_tool_arg_types(args: dict[str, Any]) -> dict[str, Any]:
+    """Coerce common LLM JSON typing glitches (e.g. '2' -> 2, '4.5' -> 4.5, 'peanut' -> ['peanut'])."""
+    int_fields = {
+        "quantity", "max_price", "max_total", "max_eta_minutes",
+        "spice_level", "min_spice_level", "max_spice_level", "limit",
+    }
+    float_fields = {"min_rating"}
+    list_fields = {"exclude_allergens"}
+
+    cleaned: dict[str, Any] = {}
+    for k, v in args.items():
+        if v is None:
+            continue
+        if k in int_fields and isinstance(v, str):
+            m = re.search(r"-?\d+", v)
+            cleaned[k] = int(m.group(0)) if m else v
+        elif k in int_fields and isinstance(v, float) and not isinstance(v, bool):
+            cleaned[k] = int(round(v))
+        elif k in float_fields and isinstance(v, str):
+            try:
+                cleaned[k] = float(v.strip())
+            except ValueError:
+                cleaned[k] = v
+        elif k in list_fields and isinstance(v, str):
+            parts = [p.strip() for p in re.split(r"[,;]+", v) if p.strip()]
+            cleaned[k] = parts
+        else:
+            cleaned[k] = v
+    return cleaned
+
+
 def _parse_tool_arguments(raw_args: Any) -> dict[str, Any]:
     if isinstance(raw_args, dict):
-        return raw_args
+        return _coerce_tool_arg_types(raw_args)
     if isinstance(raw_args, str):
         text = raw_args.strip()
         if not text:
             return {}
         try:
             parsed = json.loads(text)
-            return parsed if isinstance(parsed, dict) else {}
+            return _coerce_tool_arg_types(parsed) if isinstance(parsed, dict) else {}
         except json.JSONDecodeError:
-            # Attempt recovery if model wrapped JSON in markdown fences
+            # Attempt recovery if model wrapped JSON in markdown fences or trailing text
             m = re.search(r"\{.*\}", text, re.S)
             if m:
                 try:
                     parsed = json.loads(m.group(0))
-                    return parsed if isinstance(parsed, dict) else {}
+                    return _coerce_tool_arg_types(parsed) if isinstance(parsed, dict) else {}
                 except json.JSONDecodeError:
                     return {}
             return {}
@@ -531,34 +658,55 @@ async def invoke_with_retry_and_fallback(
     """
     s = settings or get_settings()
     primary_cfg = resolve_provider_config(s, fallback=False)
+    primary_key = f"{primary_cfg.provider}:{primary_cfg.model}"
 
     last_err: LLMProviderError | None = None
     retries_used = 0
 
-    for attempt in range(primary_cfg.max_retries + 1):
-        try:
-            resp = await single_invoker(primary_cfg, system_prompt, messages, tool_schemas)
-            resp.retries = retries_used
-            resp.fallback_used = False
-            if not resp.provider:
-                resp.provider = primary_cfg.provider
-            if not resp.model:
-                resp.model = primary_cfg.model
-            return resp
-        except Exception as exc:
-            norm_err = _normalize_exception(exc, primary_cfg)
-            last_err = norm_err
-            if not norm_err.retryable or attempt >= primary_cfg.max_retries:
-                break
-            retries_used += 1
-            backoff = min(4.0, (0.4 * (2**attempt)) + random.uniform(0.0, 0.25))
-            await asyncio.sleep(backoff)
+    circuit_open, cooldown_rem = _circuit_breaker.is_open(primary_key)
+    if circuit_open:
+        last_err = LLMProviderError(
+            "CIRCUIT_OPEN",
+            f"Primary provider '{primary_cfg.provider}' ({primary_cfg.model}) is in cooldown ({cooldown_rem}s remaining) after repeated transient failures.",
+            provider=primary_cfg.provider,
+            model=primary_cfg.model,
+            status_code=503,
+            retryable=True,
+        )
+    else:
+        for attempt in range(primary_cfg.max_retries + 1):
+            try:
+                resp = await single_invoker(primary_cfg, system_prompt, messages, tool_schemas)
+                _circuit_breaker.record_success(primary_key)
+                resp.retries = retries_used
+                resp.fallback_used = False
+                if not resp.provider:
+                    resp.provider = primary_cfg.provider
+                if not resp.model:
+                    resp.model = primary_cfg.model
+                return resp
+            except Exception as exc:
+                norm_err = _normalize_exception(exc, primary_cfg)
+                last_err = norm_err
+                if norm_err.retryable:
+                    _circuit_breaker.record_transient_failure(primary_key)
+                if not norm_err.retryable or attempt >= primary_cfg.max_retries:
+                    break
+                retries_used += 1
+                backoff = (
+                    norm_err.retry_after_seconds
+                    if norm_err.retry_after_seconds is not None
+                    else min(4.0, (0.4 * (2**attempt)) + random.uniform(0.0, 0.25))
+                )
+                await asyncio.sleep(backoff)
 
     # Optional explicitly enabled fallback on transient failures ONLY
     if last_err is not None and last_err.retryable and is_fallback_llm_configured(s):
         fb_cfg = resolve_provider_config(s, fallback=True)
+        fb_key = f"{fb_cfg.provider}:{fb_cfg.model}"
         try:
             resp = await single_invoker(fb_cfg, system_prompt, messages, tool_schemas)
+            _circuit_breaker.record_success(fb_key)
             resp.retries = retries_used
             resp.fallback_used = True
             if not resp.provider:
@@ -568,6 +716,8 @@ async def invoke_with_retry_and_fallback(
             return resp
         except Exception as fb_exc:
             fb_err = _normalize_exception(fb_exc, fb_cfg)
+            if fb_err.retryable:
+                _circuit_breaker.record_transient_failure(fb_key)
             raise LLMProviderError(
                 fb_err.code,
                 f"Primary ({primary_cfg.provider}/{primary_cfg.model}) failed: {last_err.message} | "

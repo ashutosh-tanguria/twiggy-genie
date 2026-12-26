@@ -51,7 +51,10 @@ _CART_EDIT_RE = re.compile(
 )
 _ORDER_SEARCH_RE = re.compile(
     r"\b(?:order|want|craving|looking\s+for|find|search|recommend|suggest|show|get\s+me|mangwa|khana|"
-    r"biryani|dosa|paneer|curry|chinese|dessert|jain|veg|spicy|teekha|lunch|dinner|breakfast|menu)\b",
+    r"biryani|dosa|idli|vada|uttapam|paneer|curry|chinese|noodles|fried\s+rice|rice|manchurian|"
+    r"dessert|sweet|meetha|mithai|gulab|kheer|halwa|chaat|samosa|pav|paratha|roti|thali|dal|tikka|kebab|"
+    r"chicken|mutton|fish|prawn|shrimp|egg|salad|soup|healthy|jain|veg|spicy|teekha|lunch|dinner|breakfast|menu|"
+    r"usual|reorder|favou?rite|compare|vs|cheaper|dikha)\b",
     re.I,
 )
 
@@ -120,7 +123,23 @@ def compact_tool_result_for_llm(tool_name: str, result: dict[str, Any]) -> dict[
 
     if tool_name == "search_restaurants":
         compact_restaurants = []
-        for r in (result.get("restaurants") or [])[:6]:
+        for r in (result.get("restaurants") or [])[:5]:
+            compact_dishes = []
+            for d in (r.get("matching_dishes") or [])[:3]:
+                item: dict[str, Any] = {
+                    "dish_id": d["dish_id"],
+                    "name": d["name"],
+                    "price": d["price"],
+                    "veg_type": d["veg_type"],
+                    "spice_level": d["spice_level"],
+                    "eta_minutes": d["eta_minutes"],
+                    "rating": d["rating"],
+                }
+                if d.get("jain_friendly"):
+                    item["jain"] = True
+                if d.get("allergens"):
+                    item["allergens"] = d["allergens"]
+                compact_dishes.append(item)
             compact_restaurants.append(
                 {
                     "restaurant_id": r["restaurant_id"],
@@ -128,20 +147,7 @@ def compact_tool_result_for_llm(tool_name: str, result: dict[str, Any]) -> dict[
                     "cuisine": r["cuisine"],
                     "rating": r["rating"],
                     "eta_minutes": r["eta_minutes"],
-                    "matching_dishes": [
-                        {
-                            "dish_id": d["dish_id"],
-                            "name": d["name"],
-                            "price": d["price"],
-                            "veg_type": d["veg_type"],
-                            "jain_friendly": d["jain_friendly"],
-                            "spice_level": d["spice_level"],
-                            "allergens": d["allergens"],
-                            "eta_minutes": d["eta_minutes"],
-                            "rating": d["rating"],
-                        }
-                        for d in (r.get("matching_dishes") or [])[:4]
-                    ],
+                    "dishes": compact_dishes,
                 }
             )
         near_miss = result.get("near_miss") or {}
@@ -157,10 +163,9 @@ def compact_tool_result_for_llm(tool_name: str, result: dict[str, Any]) -> dict[
                         "name": d["name"],
                         "price": d["price"],
                         "veg_type": d["veg_type"],
-                        "jain_friendly": d["jain_friendly"],
                         "spice_level": d["spice_level"],
-                        "allergens": d["allergens"],
                         "eta_minutes": d["eta_minutes"],
+                        **({"allergens": d["allergens"]} if d.get("allergens") else {}),
                     }
                     for d in (near_miss.get("alternatives") or [])[:3]
                 ],
@@ -169,9 +174,9 @@ def compact_tool_result_for_llm(tool_name: str, result: dict[str, Any]) -> dict[
             "ok": True,
             "city": result.get("city"),
             "count": result.get("count", 0),
-            "applied_constraints": result.get("applied_constraints"),
+            "constraints": result.get("applied_constraints"),
             "restaurants": compact_restaurants,
-            "near_miss": compact_nm,
+            **({"near_miss": compact_nm} if compact_nm else {}),
         }
 
     if tool_name == "get_menu":
@@ -192,12 +197,12 @@ def compact_tool_result_for_llm(tool_name: str, result: dict[str, Any]) -> dict[
                     "name": d["name"],
                     "price": d["price"],
                     "veg_type": d["veg_type"],
-                    "jain_friendly": d["jain_friendly"],
                     "spice_level": d["spice_level"],
-                    "allergens": d["allergens"],
                     "eta_minutes": d["eta_minutes"],
+                    **({"jain": True} if d.get("jain_friendly") else {}),
+                    **({"allergens": d["allergens"]} if d.get("allergens") else {}),
                 }
-                for d in (result.get("dishes") or [])[:12]
+                for d in (result.get("dishes") or [])[:10]
             ],
             "blocked_counts": result.get("blocked_counts") or {},
         }

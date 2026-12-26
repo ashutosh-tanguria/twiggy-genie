@@ -134,13 +134,43 @@ _QUERY_STOPWORDS: frozenset[str] = frozenset(
     {
         "the", "and", "for", "with", "without", "under", "below", "within", "above",
         "food", "meal", "dish", "dishes", "khana", "item", "items", "please", "pls",
-        "some", "something", "anything", "want", "order", "get", "give", "show",
+        "some", "something", "anything", "want", "order", "get", "give", "show", "find",
+        "need", "recommend", "suggest", "compare", "option", "options", "friendly",
         "light", "mild", "spicy", "teekha", "tikha", "quick", "fast", "jaldi",
         "cheap", "cheaper", "sasta", "best", "good", "nice", "mast", "tasty", "kuch",
-        "bhai", "veg", "vegetarian", "jain", "nonveg", "lunch", "dinner", "breakfast",
+        "bhai", "veg", "vegetarian", "jain", "nonveg", "non", "pure", "strict", "strictly",
+        "lunch", "dinner", "breakfast", "snack", "snacks",
         "less", "more", "very", "no", "not", "se", "ke", "andar", "hai", "chahiye",
-        "mangwa", "do", "me", "mein", "bhi", "ek", "two", "one", "three",
+        "mangwa", "do", "me", "mein", "bhi", "ek", "two", "one", "three", "for",
+        "free", "gluten", "dairy", "peanut", "peanuts", "soy", "soya", "shellfish",
+        "nut", "nuts", "tree", "allergy", "allergic", "allergen", "allergens",
+        "rs", "inr", "rupees", "budget", "usual", "favourite", "favorite", "reorder",
     }
+)
+
+_CUISINE_ALIASES: dict[str, str] = {
+    "dessert": "desserts",
+    "desserts": "desserts",
+    "sweet": "desserts",
+    "sweets": "desserts",
+    "meetha": "desserts",
+    "mithai": "desserts",
+    "chinese": "chinese",
+    "indo-chinese": "chinese",
+    "indo chinese": "chinese",
+    "south indian": "south indian",
+    "north indian": "north indian",
+    "street food": "street food",
+    "chaat": "street food",
+    "seafood": "seafood",
+    "biryani": "biryani",
+    "healthy": "healthy",
+}
+
+_SWEET_KEYWORDS: tuple[str, ...] = (
+    "gulab", "jamun", "kheer", "halwa", "rasmalai", "kulfi", "custard", "chikki",
+    "jalebi", "brownie", "cake", "laddu", "ladoo", "barfi", "payasam", "falooda",
+    "rasgulla", "mysore pak", "ice cream", "pudding", "mousse", "sweet", "dessert",
 )
 
 
@@ -223,25 +253,39 @@ def _query_match_score(query: str | None, dish: Dish | CachedDishRecord, restaur
         return 1
     if q in r_name or q in cuisine:
         return 2
-    tokens = [t for t in q.split() if len(t) >= 2 and t not in _QUERY_STOPWORDS]
+
+    # Cuisine alias matching (e.g., "dessert" / "meetha" -> "Desserts", "chaat" -> "Street Food")
+    aliased_cuisine = _CUISINE_ALIASES.get(q)
+    if aliased_cuisine and aliased_cuisine in cuisine:
+        return 2
+    if aliased_cuisine == "desserts" and any(k in d_name for k in _SWEET_KEYWORDS):
+        return 2
+
+    raw_tokens = [t.strip(",.?!()[]{}") for t in q.split()]
+    raw_tokens = [t for t in raw_tokens if t]
     # Preserve short numeric identifiers like "7" in "Spice House 7" so numbered restaurant names never fuzzy-match unrelated venues
-    numeric_tokens = [t for t in q.split() if t.isdigit()]
+    numeric_tokens = [t for t in raw_tokens if t.isdigit()]
+    tokens = [t for t in raw_tokens if len(t) >= 2 and not t.isdigit() and t not in _QUERY_STOPWORDS]
     if numeric_tokens:
         haystack_exact = f"{d_name} {r_name}"
-        if all(
-            (tok in haystack_exact)
-            for tok in (*tokens, *numeric_tokens)
-        ):
+        if all((tok in haystack_exact) for tok in (*tokens, *numeric_tokens)):
             return 3
         return 99
     if not tokens:
+        # Query contained only diet/allergen/filler words (e.g. "jain gluten free", "vegetarian dinner")
         return 2
     haystack = f"{d_name} {r_name} {cuisine}"
-    # Plural/singular gentle normalization (biryanis -> biryani, desserts -> dessert, prawns -> prawn)
+    # Plural/singular & culinary alias normalization (biryanis -> biryani, desserts -> dessert, meetha -> desserts)
     matched = 0
     for tok in tokens:
         stem = tok[:-1] if len(tok) > 4 and tok.endswith("s") else tok
+        tok_cuisine = _CUISINE_ALIASES.get(tok) or _CUISINE_ALIASES.get(stem)
         if tok in haystack or stem in haystack:
+            matched += 1
+        elif tok_cuisine and (
+            tok_cuisine in cuisine
+            or (tok_cuisine == "desserts" and any(k in d_name for k in _SWEET_KEYWORDS))
+        ):
             matched += 1
     if matched == len(tokens):
         return 3
@@ -376,7 +420,8 @@ def search_restaurants_service(
         if query_matched:
             query_blocked_counts[reason] = query_blocked_counts.get(reason, 0) + 1
 
-    cuisine_norm = cuisine.strip().lower() if cuisine and cuisine.strip() else None
+    cuisine_raw = cuisine.strip().lower() if cuisine and cuisine.strip() else None
+    cuisine_norm = _CUISINE_ALIASES.get(cuisine_raw, cuisine_raw) if cuisine_raw else None
     q_norm = query.strip().lower() if query and query.strip() else None
 
     for rest in restaurants:
@@ -618,6 +663,7 @@ def get_menu_service(
             "menu",
             get_catalogue_generation(),
             restaurant.id,
+            profile.city,
             round(float(profile.lat), 5),
             round(float(profile.lng), 5),
             policy.diet_label,

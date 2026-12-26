@@ -198,20 +198,20 @@ def test_forged_client_price_ignored_and_closed_restaurant_near_miss(client: Tes
 
 def test_provider_independent_config_and_secret_redaction():
     """Verify all 6 supported providers resolve default base URLs cleanly and redact secrets."""
-    s_or = Settings(llm_provider="openrouter", llm_model="openai/gpt-4o-mini", llm_api_key="sk-or-secret-1234567890")
+    s_or = Settings(_env_file=None, llm_provider="openrouter", llm_model="openai/gpt-4o-mini", llm_api_key="sk-or-secret-1234567890")
     cfg_or = resolve_provider_config(s_or)
     assert cfg_or.base_url == "https://openrouter.ai/api/v1"
 
-    s_groq = Settings(llm_provider="groq", llm_model="llama-3.3-70b-versatile", llm_api_key="gsk_secret_1234567890")
+    s_groq = Settings(_env_file=None, llm_provider="groq", llm_model="llama-3.3-70b-versatile", llm_api_key="gsk_secret_1234567890")
     cfg_groq = resolve_provider_config(s_groq)
     assert cfg_groq.base_url == "https://api.groq.com/openai/v1"
 
-    s_ollama = Settings(llm_provider="ollama", llm_model="llama3.1", llm_api_key="")
+    s_ollama = Settings(_env_file=None, llm_provider="ollama", llm_model="llama3.1", llm_api_key="")
     cfg_ol = resolve_provider_config(s_ollama)
     assert cfg_ol.base_url == "http://localhost:11434/v1"
     assert cfg_ol.api_key == "ollama"
 
-    s_custom_missing = Settings(llm_provider="openai_compatible", llm_model="custom-m", llm_api_key="sk-1234567890", llm_base_url="")
+    s_custom_missing = Settings(_env_file=None, llm_provider="openai_compatible", llm_model="custom-m", llm_api_key="sk-1234567890", llm_base_url="")
     with pytest.raises(LLMProviderError) as exc_info:
         resolve_provider_config(s_custom_missing)
     assert exc_info.value.code == "CONFIG_ERROR"
