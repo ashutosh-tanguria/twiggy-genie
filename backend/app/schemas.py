@@ -129,6 +129,7 @@ class ProfileResponse(BaseModel):
     allergens: list[str]
     default_budget: int
     version: int
+    personalization_enabled: bool = True
     is_evaluator: bool = False
 
 
@@ -148,6 +149,7 @@ class ProfileUpdateRequest(BaseModel):
     diet: str | None = None
     allergens: list[str] | None = None
     default_budget: int | None = Field(default=None, ge=50, le=100000)
+    personalization_enabled: bool | None = None
 
     @field_validator("city")
     @classmethod
@@ -202,10 +204,80 @@ class SetOrderBudgetRequest(BaseModel):
     max_budget: int = Field(ge=50, le=100000)
 
 
+class SetOrderEtaRequest(BaseModel):
+    max_eta_minutes: int | None = Field(default=None, ge=5, le=180)
+
+
+class ApplyMealPlanItem(BaseModel):
+    dish_id: str = Field(min_length=1, max_length=32)
+    quantity: int = Field(default=1, ge=1, le=50)
+
+
+class ApplyMealPlanRequest(BaseModel):
+    items: list[ApplyMealPlanItem] = Field(min_length=1, max_length=20)
+    replace_existing: bool = True
+
+
+class MealPlanDinerInput(BaseModel):
+    label: str = Field(default="Diner", min_length=1, max_length=60)
+    diet: str | None = None
+    allergens: list[str] = Field(default_factory=list)
+
+
+class MealPlanRequest(BaseModel):
+    mode: str = "complete_meal"
+    budget: int | None = Field(default=None, ge=50, le=100000)
+    diners_count: int = Field(default=1, ge=1, le=8)
+    diners: list[MealPlanDinerInput] | None = None
+    cuisine: str | None = None
+    max_eta_minutes: int | None = Field(default=None, ge=5, le=180)
+    include_starter: bool = False
+    include_dessert: bool = False
+    shared_dishes: bool = False
+
+
+class WhatIfRequest(BaseModel):
+    query: str | None = None
+    cuisine: str | None = None
+    diet: str | None = None
+    exclude_allergens: list[str] = Field(default_factory=list)
+    max_price: int | None = None
+    max_total: int | None = None
+    max_eta_minutes: int | None = None
+    min_spice_level: int | None = None
+    max_spice_level: int | None = None
+    quantity: int = Field(default=1, ge=1, le=50)
+
+
+class TogglePersonalizationRequest(BaseModel):
+    enabled: bool
+
+
+class CreateGroupRequest(BaseModel):
+    title: str = Field(default="Group Dining", min_length=1, max_length=120)
+    budget_cap: int = Field(default=2000, ge=100, le=100000)
+    restaurant_id: str | None = None
+
+
+class AddGroupItemRequest(BaseModel):
+    dish_id: str = Field(min_length=1, max_length=32)
+    quantity: int = Field(default=1, ge=1, le=50)
+    is_shared: bool = False
+
+
+class ApproveGroupOrderRequest(BaseModel):
+    confirmation_id: str = Field(min_length=1, max_length=128)
+
+
+class RevokeMcpTokenRequest(BaseModel):
+    token: str = Field(min_length=10, max_length=2048)
+
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     conversation_id: str | None = None
     stream: bool = True
+    recommendation_mode: str | None = None
 
 
 class OrderTimelineStep(BaseModel):

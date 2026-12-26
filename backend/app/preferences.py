@@ -1,14 +1,17 @@
-"""Lightweight PostgreSQL-backed preference memory ("Genie remembers your usual").
+"""Genie Memory — PostgreSQL-backed soft personalization with honest lifecycle accounting.
 
 Design & Safety Invariants:
 - Derived purely from the authenticated user's own non-cancelled orders in PostgreSQL
   (zero vector database, zero external memory service).
-- Strictly SOFT preferences: NEVER weakens or overrides diet, allergens, budget, ETA,
-  city, open-restaurant status, or ConfirmLock confirmation requirements.
-- Every reorder suggestion is re-validated in real time against the user's CURRENT
-  EffectivePolicy and restaurant availability.
-- Respects `profile.preferences_cleared_at` so the user can clear personalization
-  history at any time without losing order receipts or durable allergies.
+- Explicitly distinguishes DELIVERED orders from PLACED/in-progress orders and EXCLUDES
+  CANCELLED orders so cancelled orders never pollute learned preferences.
+- Never claims a newly placed order is delivered/completed merely because it was placed.
+- Respects BOTH `profile.personalization_enabled` (pause/disable) and
+  `profile.preferences_cleared_at` (clear history) while preserving order receipts
+  and durable safety restrictions.
+- Strictly SOFT preferences: every reorder suggestion and repeated meal combination is
+  revalidated live against the user's current EffectivePolicy and restaurant availability.
+- Historical behaviour NEVER authorizes a new order (ConfirmLock always applies).
 """
 
 from __future__ import annotations
@@ -21,7 +24,11 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from backend.app.commerce import _get_or_create_cart, _safe_dish_summary
+from backend.app.commerce import (
+    _get_or_create_cart,
+    _safe_dish_summary,
+    compute_simulated_order_state,
+)
 from backend.app.models import Dish, Order, Restaurant, User, utcnow
 from backend.app.policies import (
     check_dish_safety,
@@ -53,44 +60,73 @@ def compute_user_preferences(
     *,
     now_utc: datetime | None = None,
 ) -> dict[str, Any]:
-    """Compute live soft taste preferences and currently-safe reorder suggestions from PostgreSQL."""
+    """Compute live soft taste preferences, repeated combos, and currently-safe reorder suggestions."""
+    now = _ensure_utc(now_utc or utcnow())
     profile = user.profile
     cart = _get_or_create_cart(db, user)
     policy = compute_effective_policy(profile, cart)
     cleared_at = profile.preferences_cleared_at
+    enabled = bool(getattr(profile, "personalization_enabled", True))
+
+    empty_payload = {
+        "ok": True,
+        "personalization_enabled": enabled,
+        "has_history": False,
+        "order_count": 0,
+        "delivered_order_count": 0,
+        "active_placed_order_count": 0,
+        "cancelled_order_count": 0,
+        "cleared_at": _ensure_utc(cleared_at).isoformat() if cleared_at else None,
+        "top_dishes": [],
+        "favourite_restaurants": [],
+        "favourite_cuisines": [],
+        "repeated_combos": [],
+        "preferred_spice_level": None,
+        "preferred_spice_label": None,
+        "typical_spend_inr": None,
+        "avg_spend_inr": None,
+        "reorder_suggestions": [],
+        "safety_note": (
+            "Soft preferences only — never overrides your current diet, allergies, "
+            "budget, city, restaurant availability, or ConfirmLock authorization."
+        ),
+    }
+
+    if not enabled:
+        return empty_payload
 
     stmt = (
         select(Order)
         .options(selectinload(Order.items))
-        .where(Order.user_id == user.id, Order.status != "CANCELLED")
+        .where(Order.user_id == user.id)
         .order_by(Order.placed_at.desc())
-        .limit(50)
+        .limit(60)
     )
-    orders = db.scalars(stmt).all()
+    all_orders = db.scalars(stmt).all()
 
     if cleared_at is not None:
         cleared_utc = _ensure_utc(cleared_at)
-        orders = [o for o in orders if _ensure_utc(o.placed_at) > cleared_utc]
+        all_orders = [o for o in all_orders if _ensure_utc(o.placed_at) > cleared_utc]
 
+    delivered_orders: list[Order] = []
+    active_placed_orders: list[Order] = []
+    cancelled_count = 0
+
+    for o in all_orders:
+        live_status, _ = compute_simulated_order_state(o, now)
+        if live_status == "CANCELLED" or o.status == "CANCELLED":
+            cancelled_count += 1
+        elif live_status == "DELIVERED":
+            delivered_orders.append(o)
+        else:
+            active_placed_orders.append(o)
+
+    # Cancelled orders are STRICTLY excluded from learning.
+    # Delivered orders receive full weight; active in-progress orders are transparently separated.
+    orders = delivered_orders + active_placed_orders
     if not orders:
-        return {
-            "ok": True,
-            "has_history": False,
-            "order_count": 0,
-            "cleared_at": _ensure_utc(cleared_at).isoformat() if cleared_at else None,
-            "top_dishes": [],
-            "favourite_restaurants": [],
-            "favourite_cuisines": [],
-            "preferred_spice_level": None,
-            "preferred_spice_label": None,
-            "typical_spend_inr": None,
-            "avg_spend_inr": None,
-            "reorder_suggestions": [],
-            "safety_note": (
-                "Soft preferences only — never overrides your current diet, allergies, "
-                "budget, city, restaurant availability, or ConfirmLock authorization."
-            ),
-        }
+        empty_payload["cancelled_order_count"] = cancelled_count
+        return empty_payload
 
     dish_ids = {it.dish_id for o in orders for it in o.items}
     rest_ids = {o.restaurant_id for o in orders}
@@ -112,6 +148,8 @@ def compute_user_preferences(
     rest_counts: Counter[str] = Counter()
     rest_names: dict[str, str] = {}
     cuisine_counts: Counter[str] = Counter()
+    combo_counts: Counter[tuple[str, ...]] = Counter()
+    combo_rest: dict[tuple[str, ...], str] = {}
     spice_samples: list[int] = []
     order_totals: list[int] = []
 
@@ -124,6 +162,11 @@ def compute_user_preferences(
             cuisine_counts[r_obj.cuisine] += 1
 
         placed_utc = _ensure_utc(o.placed_at)
+        item_sig = tuple(sorted({it.dish_id for it in o.items}))
+        if len(item_sig) >= 2:
+            combo_counts[item_sig] += 1
+            combo_rest[item_sig] = o.restaurant_id
+
         for it in o.items:
             dish_counts[it.dish_id] += int(it.quantity)
             dish_fallback_names[it.dish_id] = it.dish_name
@@ -145,7 +188,7 @@ def compute_user_preferences(
         dish_card: dict[str, Any] | None = None
 
         if d_obj is not None and r_obj is not None:
-            avail_err = check_restaurant_available(r_obj, profile.city, now_utc)
+            avail_err = check_restaurant_available(r_obj, profile.city, now)
             if avail_err is not None:
                 unavailable_reason = avail_err["code"]
             else:
@@ -180,6 +223,36 @@ def compute_user_preferences(
         if currently_safe and dish_card is not None and len(reorder_suggestions) < 3:
             reorder_suggestions.append({**dish_card, "times_ordered": total_qty})
 
+    # Revalidate repeated multi-item meal combinations against live SafeCart policy
+    repeated_combos: list[dict[str, Any]] = []
+    for sig, cnt in combo_counts.most_common(3):
+        rid = combo_rest.get(sig)
+        r_obj = rests_by_id.get(rid or "")
+        combo_dishes = [dishes_by_id.get(did) for did in sig]
+        if r_obj is None or any(d is None for d in combo_dishes):
+            continue
+        safe_combo = check_restaurant_available(r_obj, profile.city, now) is None
+        combo_total = 0
+        items_desc: list[dict[str, Any]] = []
+        for d in combo_dishes:
+            assert d is not None
+            if check_dish_safety(d, policy) is not None:
+                safe_combo = False
+            combo_total += int(d.price)
+            items_desc.append({"dish_id": d.id, "name": d.name, "price": d.price})
+        if combo_total > policy.effective_budget:
+            safe_combo = False
+        repeated_combos.append(
+            {
+                "restaurant_id": r_obj.id,
+                "restaurant_name": r_obj.name,
+                "items": items_desc,
+                "total_amount": combo_total,
+                "times_ordered": cnt,
+                "currently_safe": safe_combo,
+            }
+        )
+
     fav_restaurants = [
         {
             "restaurant_id": rid,
@@ -203,20 +276,25 @@ def compute_user_preferences(
 
     return {
         "ok": True,
+        "personalization_enabled": enabled,
         "has_history": True,
         "order_count": len(orders),
+        "delivered_order_count": len(delivered_orders),
+        "active_placed_order_count": len(active_placed_orders),
+        "cancelled_order_count": cancelled_count,
         "cleared_at": _ensure_utc(cleared_at).isoformat() if cleared_at else None,
         "top_dishes": top_dishes,
         "favourite_restaurants": fav_restaurants,
         "favourite_cuisines": fav_cuisines,
+        "repeated_combos": repeated_combos,
         "preferred_spice_level": avg_spice,
         "preferred_spice_label": _spice_label(avg_spice),
         "typical_spend_inr": median_spend,
         "avg_spend_inr": avg_spend,
         "reorder_suggestions": reorder_suggestions,
         "safety_note": (
-            "Soft preferences only — never overrides your current diet, allergies, "
-            "budget, city, restaurant availability, or ConfirmLock authorization."
+            "Soft preferences only (cancelled orders excluded) — never overrides your current diet, "
+            "allergies, budget, city, restaurant availability, or ConfirmLock authorization."
         ),
     }
 
@@ -225,6 +303,16 @@ def clear_user_preferences(db: Session, user: User) -> dict[str, Any]:
     """Reset personalization history timestamp while preserving order receipts & permanent allergies."""
     now = utcnow()
     user.profile.preferences_cleared_at = now
+    user.profile.updated_at = now
+    db.commit()
+    db.refresh(user.profile)
+    return compute_user_preferences(db, user, now_utc=now)
+
+
+def set_personalization_enabled(db: Session, user: User, enabled: bool) -> dict[str, Any]:
+    """Enable or disable preference learning while preserving receipts & safety restrictions."""
+    now = utcnow()
+    user.profile.personalization_enabled = bool(enabled)
     user.profile.updated_at = now
     db.commit()
     db.refresh(user.profile)

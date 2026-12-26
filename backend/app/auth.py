@@ -63,20 +63,53 @@ def verify_password(password: str, password_hash: str | None) -> bool:
         return False
 
 
-def create_access_token(user_id: str, *, is_evaluator: bool = False) -> tuple[str, int]:
+def create_access_token(
+    user_id: str,
+    *,
+    is_evaluator: bool = False,
+    token_type: str | None = None,
+    ttl_minutes_override: int | None = None,
+) -> tuple[str, int]:
     settings = get_settings()
-    ttl_minutes = settings.eval_token_expire_minutes if is_evaluator else settings.jwt_expire_minutes
+    ttl_minutes = (
+        ttl_minutes_override
+        if ttl_minutes_override is not None
+        else (settings.eval_token_expire_minutes if is_evaluator else settings.jwt_expire_minutes)
+    )
     now = utcnow()
     exp = now + timedelta(minutes=ttl_minutes)
     payload = {
         "sub": user_id,
         "jti": str(uuid.uuid4()),
-        "typ": "eval" if is_evaluator else "access",
+        "typ": token_type or ("eval" if is_evaluator else "access"),
         "iat": int(now.timestamp()),
         "exp": int(exp.timestamp()),
     }
     token = jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
     return token, ttl_minutes * 60
+
+
+def create_user_mcp_token(user_id: str, ttl_minutes: int = 1440) -> dict[str, object]:
+    """Mint a personal, revocable MCP bearer token scoped strictly to the authenticated user."""
+    now = utcnow()
+    ttl = max(15, min(int(ttl_minutes), 10080))
+    token, expires_in = create_access_token(
+        user_id,
+        is_evaluator=False,
+        token_type="mcp_personal",
+        ttl_minutes_override=ttl,
+    )
+    payload = decode_token(token)
+    exp_dt = datetime.fromtimestamp(int(payload["exp"]), tz=UTC)
+    return {
+        "ok": True,
+        "token": token,
+        "token_masked": f"{token[:10]}...••••{token[-6:]}",
+        "jti": str(payload["jti"]),
+        "expires_in_seconds": expires_in,
+        "expires_at": exp_dt.isoformat(),
+        "issued_at": now.isoformat(),
+    }
 
 
 def decode_token(token: str) -> dict:
@@ -159,6 +192,7 @@ def profile_to_response(user: User) -> ProfileResponse:
         allergens=list(p.allergens or []),
         default_budget=p.default_budget,
         version=p.version,
+        personalization_enabled=bool(getattr(p, "personalization_enabled", True)),
         is_evaluator=user.is_evaluator,
     )
 
@@ -328,6 +362,9 @@ def update_user_profile(db: Session, user: User, req: ProfileUpdateRequest) -> P
     if req.default_budget is not None and req.default_budget != p.default_budget:
         p.default_budget = req.default_budget
         safety_changed = True
+    if req.personalization_enabled is not None:
+        p.personalization_enabled = bool(req.personalization_enabled)
+        p.updated_at = utcnow()
 
     if safety_changed:
         p.version += 1

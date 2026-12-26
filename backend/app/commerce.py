@@ -173,6 +173,66 @@ _SWEET_KEYWORDS: tuple[str, ...] = (
     "rasgulla", "mysore pak", "ice cream", "pudding", "mousse", "sweet", "dessert",
 )
 
+# Transliterated Hindi, Hinglish, regional & common typo aliases (never weakens numeric venue matching)
+_CULINARY_SYNONYMS: dict[str, str] = {
+    "biriyani": "biryani",
+    "briyani": "biryani",
+    "biriyanis": "biryani",
+    "panir": "paneer",
+    "panner": "paneer",
+    "dhosa": "dosa",
+    "dosai": "dosa",
+    "chiken": "chicken",
+    "chikn": "chicken",
+    "parota": "paratha",
+    "parotta": "paratha",
+    "parantha": "paratha",
+    "idly": "idli",
+    "daal": "dal",
+    "chawal": "rice",
+    "chapati": "roti",
+    "chapathi": "roti",
+    "phulka": "roti",
+    "tandori": "tandoori",
+    "noodels": "noodles",
+    "manchuriyan": "manchurian",
+    "pulav": "pulao",
+    "kabab": "kebab",
+    "kabaab": "kebab",
+    "makhni": "makhani",
+    "masla": "masala",
+    "sambhar": "sambar",
+    "uttapam": "uttapam",
+    "uthappam": "uttapam",
+}
+
+
+def _levenshtein_le_1(a: str, b: str) -> bool:
+    """Fast check whether two strings are within Levenshtein edit distance <= 1."""
+    if a == b:
+        return True
+    la, lb = len(a), len(b)
+    if abs(la - lb) > 1:
+        return False
+    if la == lb:
+        diffs = sum(1 for x, y in zip(a, b, strict=True) if x != y)
+        return diffs <= 1
+    # Ensure a is shorter
+    if la > lb:
+        a, b = b, a
+        la, lb = lb, la
+    i = j = edits = 0
+    while i < la and j < lb:
+        if a[i] == b[j]:
+            i += 1
+            j += 1
+        else:
+            edits += 1
+            if edits > 1:
+                return False
+            j += 1
+    return True
+
 
 def _to_cached_restaurant(rest: Restaurant) -> CachedRestaurantRecord:
     return CachedRestaurantRecord(
@@ -275,17 +335,21 @@ def _query_match_score(query: str | None, dish: Dish | CachedDishRecord, restaur
         # Query contained only diet/allergen/filler words (e.g. "jain gluten free", "vegetarian dinner")
         return 2
     haystack = f"{d_name} {r_name} {cuisine}"
-    # Plural/singular & culinary alias normalization (biryanis -> biryani, desserts -> dessert, meetha -> desserts)
+    haystack_words = [w.strip(",.?!()[]{}") for w in haystack.split() if len(w) >= 3]
+    # Plural/singular, Hinglish synonym, culinary alias, and bounded 1-edit typo normalization
     matched = 0
     for tok in tokens:
         stem = tok[:-1] if len(tok) > 4 and tok.endswith("s") else tok
-        tok_cuisine = _CUISINE_ALIASES.get(tok) or _CUISINE_ALIASES.get(stem)
-        if tok in haystack or stem in haystack:
+        canon_tok = _CULINARY_SYNONYMS.get(tok) or _CULINARY_SYNONYMS.get(stem) or tok
+        tok_cuisine = _CUISINE_ALIASES.get(tok) or _CUISINE_ALIASES.get(stem) or _CUISINE_ALIASES.get(canon_tok)
+        if tok in haystack or stem in haystack or canon_tok in haystack:
             matched += 1
         elif tok_cuisine and (
             tok_cuisine in cuisine
             or (tok_cuisine == "desserts" and any(k in d_name for k in _SWEET_KEYWORDS))
         ):
+            matched += 1
+        elif len(canon_tok) >= 5 and any(_levenshtein_le_1(canon_tok, hw) for hw in haystack_words):
             matched += 1
     if matched == len(tokens):
         return 3
@@ -312,6 +376,7 @@ def search_restaurants_service(
     max_spice_level: int | None = None,
     quantity: int = 1,
     limit: int = 10,
+    sort_by: str = "relevance",
     now_utc: datetime | None = None,
 ) -> dict[str, Any]:
     profile = user.profile
@@ -375,6 +440,7 @@ def search_restaurants_service(
 
     # Policy-fingerprinted read-only query cache (disabled for explicit test clocks or live open-hour checks)
     settings = get_settings()
+    sort_mode = sort_by if sort_by in ("relevance", "distance", "eta", "rating", "price") else "relevance"
     use_query_cache = (now_utc is None) and (not settings.enforce_open_hours)
     query_cache_key = None
     if use_query_cache:
@@ -399,6 +465,7 @@ def search_restaurants_service(
             max_spice_level,
             qty,
             bounded_limit,
+            sort_mode,
         )
         cached_resp = read_query_cache.get(query_cache_key)
         if cached_resp is not None:
@@ -488,8 +555,25 @@ def search_restaurants_service(
 
             safe_matches.append((q_score, eta, -rest.rating, dish.price, dish.id, rest, dish))
 
-    # Deterministic sort: query relevance, ETA ascending, restaurant rating descending, price ascending, dish_id tie-break
-    safe_matches.sort(key=lambda x: (x[0], x[1], x[2], x[3], x[4]))
+    # Deterministic sort respecting sort_mode (distance / eta / rating / price / relevance)
+    if sort_mode == "distance":
+        safe_matches.sort(
+            key=lambda x: (
+                compute_eta_minutes(profile, x[5], x[6].prep_minutes)[0],
+                x[1],
+                x[2],
+                x[3],
+                x[4],
+            )
+        )
+    elif sort_mode == "eta":
+        safe_matches.sort(key=lambda x: (x[1], x[2], x[3], x[4]))
+    elif sort_mode == "rating":
+        safe_matches.sort(key=lambda x: (x[2], -x[6].rating, x[1], x[3], x[4]))
+    elif sort_mode == "price":
+        safe_matches.sort(key=lambda x: (x[3], x[1], x[2], x[4]))
+    else:
+        safe_matches.sort(key=lambda x: (x[0], x[1], x[2], x[3], x[4]))
 
     grouped: dict[str, dict[str, Any]] = {}
     restaurant_order: list[str] = []
@@ -583,6 +667,26 @@ def search_restaurants_service(
                 if len(alts) >= 3:
                     break
             near_misses["alternatives"] = alts
+
+        # Attach structured Genie What-If counterfactual alternatives (never relaxes safety rules!)
+        from backend.app.what_if import compute_what_if_alternatives
+
+        wi = compute_what_if_alternatives(
+            db,
+            user,
+            query=query,
+            cuisine=cuisine,
+            diet=diet,
+            exclude_allergens=exclude_allergens,
+            max_price=max_price,
+            max_total=max_total,
+            max_eta_minutes=max_eta_minutes,
+            min_spice_level=min_spice_level,
+            max_spice_level=max_spice_level,
+            quantity=qty,
+            now_utc=now_utc,
+        )
+        near_misses["what_if_options"] = wi.get("options") or []
 
     response_payload = {
         "ok": True,
@@ -993,6 +1097,22 @@ def set_order_budget_service(db: Session, user: User, max_budget: int) -> dict[s
     return build_cart_view(db, user)
 
 
+def set_max_eta_service(db: Session, user: User, max_eta_minutes: int | None) -> dict[str, Any]:
+    """Verified user UI action to update/relax the temporary order ETA ceiling."""
+    cart = _get_or_create_cart(db, user, lock=True)
+    restrictions = dict(cart.restrictions or {})
+    if max_eta_minutes is None:
+        restrictions.pop("max_eta_minutes", None)
+    else:
+        restrictions["max_eta_minutes"] = max(5, min(int(max_eta_minutes), 180))
+    cart.restrictions = restrictions
+    cart.version += 1
+    cart.updated_at = utcnow()
+    _invalidate_cart_confirmations(db, cart.id, utcnow())
+    db.commit()
+    return build_cart_view(db, user)
+
+
 def reset_temporary_restrictions_service(db: Session, user: User) -> dict[str, Any]:
     """Reset temporary order-scoped limits (budget/ETA/temp diet) while PRESERVING durable profile allergies."""
     cart = _get_or_create_cart(db, user, lock=True)
@@ -1234,6 +1354,199 @@ def clear_cart_service(db: Session, user: User, now_utc: datetime | None = None)
     return build_cart_view(db, user, now_utc)
 
 
+def apply_meal_plan_to_cart_service(
+    db: Session,
+    user: User,
+    items: list[dict[str, Any]],
+    *,
+    replace_existing: bool = True,
+    now_utc: datetime | None = None,
+) -> dict[str, Any]:
+    """Atomic batch cart application for meal plans & multi-item reorders.
+
+    Validates EVERY dish, quantity, restaurant availability, single-restaurant invariant,
+    diet/allergen policy, budget, and ETA BEFORE mutating the cart. If any validation
+    fails, rolls back cleanly so the user's previous valid cart is 100% preserved.
+    """
+    settings = get_settings()
+    if not items:
+        return {
+            "ok": False,
+            "code": "INVALID_INPUT",
+            "message": "At least one item is required to apply a meal plan.",
+            "details": {},
+            "retryable": False,
+        }
+
+    # Consolidate duplicate dish_ids in payload
+    merged_qty: dict[str, int] = {}
+    for entry in items:
+        did = str(entry.get("dish_id") or "").strip()
+        qty = entry.get("quantity", 1)
+        if not did or not isinstance(qty, int) or isinstance(qty, bool) or qty <= 0 or qty > settings.max_item_quantity:
+            return {
+                "ok": False,
+                "code": "INVALID_QUANTITY",
+                "message": f"Invalid dish_id or quantity for '{did}'.",
+                "details": {"dish_id": did, "quantity": qty},
+                "retryable": False,
+            }
+        merged_qty[did] = merged_qty.get(did, 0) + qty
+        if merged_qty[did] > settings.max_item_quantity:
+            return {
+                "ok": False,
+                "code": "INVALID_QUANTITY",
+                "message": f"Combined quantity for {did} exceeds {settings.max_item_quantity}.",
+                "details": {"dish_id": did},
+                "retryable": False,
+            }
+
+    profile = user.profile
+    cart = _get_or_create_cart(db, user, lock=True)
+    policy = compute_effective_policy(profile, cart)
+
+    dishes_found = db.scalars(
+        select(Dish).options(selectinload(Dish.restaurant)).where(Dish.id.in_(list(merged_qty.keys())))
+    ).all()
+    by_id = {d.id: d for d in dishes_found}
+    missing = [did for did in merged_qty if did not in by_id or by_id[did].restaurant is None]
+    if missing:
+        db.rollback()
+        return {
+            "ok": False,
+            "code": "NOT_FOUND",
+            "message": f"Dish(es) not found in catalogue: {', '.join(missing)}.",
+            "details": {"missing_dish_ids": missing},
+            "retryable": False,
+        }
+
+    rest_ids = {by_id[did].restaurant_id for did in merged_qty}
+    if len(rest_ids) > 1:
+        db.rollback()
+        return {
+            "ok": False,
+            "code": "CART_RESTAURANT_CONFLICT",
+            "message": "All dishes in a meal plan applied to cart must come from a single restaurant.",
+            "details": {"restaurant_ids": sorted(rest_ids)},
+            "retryable": False,
+        }
+
+    target_rest = by_id[next(iter(merged_qty))].restaurant
+    assert target_rest is not None
+    avail_err = check_restaurant_available(target_rest, profile.city, now_utc)
+    if avail_err is not None:
+        db.rollback()
+        return avail_err
+
+    proposed: list[tuple[Dish, int]] = []
+    if not replace_existing and cart.items:
+        if cart.restaurant_id and cart.restaurant_id != target_rest.id:
+            db.rollback()
+            return {
+                "ok": False,
+                "code": "CART_RESTAURANT_CONFLICT",
+                "message": "Existing cart belongs to a different restaurant. Choose replace_existing=true to switch cleanly.",
+                "details": {"current_restaurant_id": cart.restaurant_id, "requested_restaurant_id": target_rest.id},
+                "retryable": False,
+            }
+        existing_map = {ci.dish_id: (ci.dish, ci.quantity) for ci in cart.items if ci.dish is not None}
+        for did, q in merged_qty.items():
+            if did in existing_map:
+                existing_map[did] = (existing_map[did][0], existing_map[did][1] + q)
+            else:
+                existing_map[did] = (by_id[did], q)
+        proposed = list(existing_map.values())
+    else:
+        proposed = [(by_id[did], q) for did, q in merged_qty.items()]
+
+    for d, _q in proposed:
+        err = check_dish_safety(d, policy)
+        if err is not None:
+            db.rollback()
+            return err
+
+    tot_err = _validate_resulting_cart_totals(profile, target_rest, policy, proposed)
+    if tot_err is not None:
+        db.rollback()
+        return tot_err
+
+    # All validations passed — apply atomically inside one transaction
+    if replace_existing:
+        for ci in list(cart.items):
+            db.delete(ci)
+        db.flush()
+        for d, q in proposed:
+            db.add(CartItem(cart_id=cart.id, dish_id=d.id, quantity=q))
+    else:
+        existing_rows = {ci.dish_id: ci for ci in cart.items}
+        for d, q in proposed:
+            if d.id in existing_rows:
+                existing_rows[d.id].quantity = q
+            else:
+                db.add(CartItem(cart_id=cart.id, dish_id=d.id, quantity=q))
+
+    cart.restaurant_id = target_rest.id
+    cart.version += 1
+    cart.updated_at = utcnow()
+    _invalidate_cart_confirmations(db, cart.id, utcnow())
+    db.commit()
+    return build_cart_view(db, user, now_utc)
+
+
+def list_nearby_restaurants_service(
+    db: Session,
+    user: User,
+    *,
+    limit: int = 8,
+    now_utc: datetime | None = None,
+) -> dict[str, Any]:
+    """Return open restaurants in user's city sorted by simulated haversine distance (no user coordinates leaked)."""
+    profile = user.profile
+    cart = _get_or_create_cart(db, user)
+    policy = compute_effective_policy(profile, cart)
+    restaurants = _load_city_catalogue(db, profile.city)
+
+    rows: list[tuple[float, int, float, str, dict[str, Any]]] = []
+    for rest in restaurants:
+        if check_restaurant_available(rest, profile.city, now_utc) is not None:
+            continue
+        safe_dishes = [d for d in rest.dishes if check_dish_safety(d, policy) is None]
+        if not safe_dishes:
+            continue
+        min_prep = min(d.prep_minutes for d in safe_dishes)
+        dist_km, travel_mins, eta_mins = compute_eta_minutes(profile, rest, min_prep)
+        rows.append(
+            (
+                dist_km,
+                eta_mins,
+                -rest.rating,
+                rest.id,
+                {
+                    "restaurant_id": rest.id,
+                    "name": rest.name,
+                    "cuisine": rest.cuisine,
+                    "rating": rest.rating,
+                    "price_band": rest.price_band,
+                    "distance_km": dist_km,
+                    "travel_minutes": travel_mins,
+                    "eta_minutes": eta_mins,
+                    "safe_dish_count": len(safe_dishes),
+                    "min_safe_price": min(d.price for d in safe_dishes),
+                },
+            )
+        )
+    rows.sort(key=lambda x: (x[0], x[1], x[2], x[3]))
+    bounded = max(1, min(int(limit or 8), 20))
+    return {
+        "ok": True,
+        "city": profile.city,
+        "delivery_address": profile.address,
+        "count": min(len(rows), bounded),
+        "restaurants": [r[4] for r in rows[:bounded]],
+        "eta_disclaimer": "Distances and ETAs are simulated from catalogue coordinates and road-speed estimates, not real-time courier telemetry.",
+    }
+
+
 def _compute_canonical_snapshot(
     profile: Profile,
     cart: Cart,
@@ -1449,6 +1762,7 @@ def format_order_response(order: Order, now_utc: datetime | None = None) -> dict
             for it in order.items
         ],
         "timeline": timeline,
+        "decision_receipt": dict(getattr(order, "decision_receipt_json", None) or {}),
         "simulation_note": (
             f"Accelerated {order.simulation_duration_seconds}s simulated order progression "
             "(separate from catalogue delivery ETA estimate; no real kitchen or delivery partner)."
@@ -1602,8 +1916,69 @@ def place_order_service(
             "retryable": False,
         }
 
-    # Atomic order creation + confirmation consumption + cart reset
+    # Build evidence-backed Order Decision Receipt from actual validated transaction state
     order_id = f"ORD-{secrets.token_hex(4).upper()}"
+    declared_item_allergens = sorted(
+        {a for d, _q in proposed for a in (d.allergens or [])}
+    )
+    decision_receipt = {
+        "verified_at": now.isoformat(),
+        "order_type": "individual",
+        "user_profile_check": {
+            "passed": True,
+            "city": profile.city,
+            "profile_diet": profile.diet,
+            "profile_version": profile.version,
+        },
+        "dietary_check": {
+            "passed": True,
+            "effective_diet": policy.diet_label,
+            "items_checked": len(proposed),
+        },
+        "allergen_check": {
+            "passed": True,
+            "excluded_allergens": sorted(policy.excluded_allergens),
+            "declared_item_allergens": declared_item_allergens,
+            "disclaimer": ALLERGEN_DISCLAIMER,
+        },
+        "budget_check": {
+            "passed": True,
+            "server_total_inr": int(live_snapshot["total_amount"]),
+            "effective_budget_inr": policy.effective_budget,
+            "budget_override_active": policy.budget_override_active,
+        },
+        "availability_check": {
+            "passed": True,
+            "restaurant_id": cart.restaurant.id,
+            "restaurant_name": cart.restaurant.name,
+            "is_open": bool(cart.restaurant.is_open),
+            "open_hours": cart.restaurant.open_hours,
+        },
+        "cart_snapshot_check": {
+            "passed": True,
+            "cart_version": cart.version,
+            "snapshot_hash_prefix": live_hash[:12],
+            "item_count": sum(int(q) for _, q in proposed),
+        },
+        "confirmation_check": {
+            "passed": True,
+            "confirmation_id_prefix": conf.id[:16],
+            "single_use_consumed": True,
+            "expires_at": _ensure_utc(conf.expires_at).isoformat(),
+        },
+        "high_value_check": {
+            "required": bool(conf.requires_high_value_ack),
+            "threshold_inr": settings.high_value_threshold_inr,
+            "acknowledged": bool(acknowledge_high_value) if conf.requires_high_value_ack else False,
+        },
+        "transaction_check": {
+            "passed": True,
+            "order_id": order_id,
+            "atomic_commit": True,
+        },
+    }
+
+    # Atomic order creation + confirmation consumption + cart reset
     order = Order(
         id=order_id,
         user_id=user.id,
@@ -1616,6 +1991,7 @@ def place_order_service(
         status="PLACED",
         placed_at=now,
         simulation_duration_seconds=settings.simulation_duration_seconds,
+        decision_receipt_json=decision_receipt,
     )
     db.add(order)
     db.flush()

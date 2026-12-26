@@ -292,12 +292,12 @@ class ExtractedConstraints:
 _ALLERGEN_PATTERN_KEYS = sorted(ALLERGEN_ALIASES.keys(), key=len, reverse=True)
 _ALLERGEN_REGEX = "|".join(re.escape(k) for k in _ALLERGEN_PATTERN_KEYS)
 
-# Patterns that express exclusion or allergy in English and Hinglish
+# Patterns that express exclusion or allergy in English and Hinglish (including compound 'X and/aur Y')
 _EXCLUSION_PATTERNS = [
-    re.compile(rf"\b(?:no|without|avoid|exclude|skip|bina|free of|zero)\s+({_ALLERGEN_REGEX})\b", re.I),
-    re.compile(rf"\b({_ALLERGEN_REGEX})\s*(?:-|\s)?(?:free|allergy|allergic|nahi|nahin|mat|na ho|nahi chahiye|mat dalna)\b", re.I),
-    re.compile(rf"\ballergic\s+to\s+({_ALLERGEN_REGEX})\b", re.I),
-    re.compile(rf"\b({_ALLERGEN_REGEX})\s+se\s+allergy\b", re.I),
+    re.compile(rf"\b(?:no|without|avoid|exclude|skip|bina|free of|zero)\s+({_ALLERGEN_REGEX})(?:\s*(?:,|and|or|aur|ya)\s*({_ALLERGEN_REGEX}))?\b", re.I),
+    re.compile(rf"\b(?:({_ALLERGEN_REGEX})\s*(?:,|and|or|aur|ya)\s*)?({_ALLERGEN_REGEX})\s*(?:-|\s)?(?:free|allergy|allergic|nahi|nahin|mat|na ho|nahi chahiye|mat dalna)\b", re.I),
+    re.compile(rf"\ballergic\s+to\s+({_ALLERGEN_REGEX})(?:\s*(?:,|and|or|aur|ya)\s*({_ALLERGEN_REGEX}))?\b", re.I),
+    re.compile(rf"\b(?:({_ALLERGEN_REGEX})\s*(?:,|and|or|aur|ya)\s*)?({_ALLERGEN_REGEX})\s+se\s+allergy\b", re.I),
 ]
 
 _UNKNOWN_ALLERGY_PATTERN = re.compile(
@@ -331,10 +331,12 @@ def extract_user_constraints(text: str) -> ExtractedConstraints:
     found_allergens: set[str] = set()
     for pat in _EXCLUSION_PATTERNS:
         for match in pat.finditer(cleaned):
-            raw = match.group(1)
-            norm = normalize_allergen_token(raw)
-            if norm:
-                found_allergens.add(norm)
+            for grp in match.groups():
+                if not grp:
+                    continue
+                norm = normalize_allergen_token(grp)
+                if norm:
+                    found_allergens.add(norm)
 
     # Check if user stated an allergy outside the 7 canonical allergens
     for match in _UNKNOWN_ALLERGY_PATTERN.finditer(cleaned):

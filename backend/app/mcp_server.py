@@ -69,6 +69,80 @@ def _load_mcp_user(db: Session) -> User | None:
     )
 
 
+# Real MCP Apps UI resource URIs (sandboxed HTML, zero credentials, host-mediated postMessage)
+MCP_APP_MIME_TYPE = "text/html;profile=mcp-app"
+MCP_APP_RESOURCES: dict[str, dict[str, str]] = {
+    "ui://twiggy-genie/recommendations": {
+        "name": "Twiggy Genie Recommendations View",
+        "description": "Interactive SafeCart-verified restaurant & dish recommendation card for MCP Apps hosts.",
+    },
+    "ui://twiggy-genie/meal-plan": {
+        "name": "Twiggy Genie Meal Plan View",
+        "description": "Constraint-aware meal plan summary card for MCP Apps hosts.",
+    },
+    "ui://twiggy-genie/cart": {
+        "name": "Twiggy Genie Live Cart View",
+        "description": "Server-validated cart summary with SafeCart policy badges for MCP Apps hosts.",
+    },
+    "ui://twiggy-genie/preview": {
+        "name": "Twiggy Genie ConfirmLock Preview",
+        "description": "Order preview & human-consent summary card (no embedded credentials or auto-place).",
+    },
+    "ui://twiggy-genie/tracking": {
+        "name": "Twiggy Genie Order Tracking View",
+        "description": "5-stage simulated order lifecycle timeline & decision receipt summary.",
+    },
+}
+
+
+def _render_mcp_app_html(view_kind: str, title: str, subtitle: str) -> str:
+    """Return a minimal, self-contained, CSP-clean MCP App HTML resource (no credentials, no external scripts)."""
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>{title}</title>
+<style>
+  body {{ margin:0; font-family:system-ui,-apple-system,sans-serif; background:#faf7f2; color:#1f1c19; padding:14px; }}
+  .card {{ background:#fff; border:1px solid #e6ddd0; border-radius:14px; padding:14px; box-shadow:0 1px 3px rgba(0,0,0,.04); }}
+  .hdr {{ display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #efe7dc; padding-bottom:8px; margin-bottom:10px; }}
+  .badge {{ font-size:11px; font-weight:700; padding:3px 8px; border-radius:999px; background:#fff1e6; color:#d95d16; }}
+  .title {{ font-weight:700; font-size:15px; margin:0; }}
+  .sub {{ font-size:12px; color:#6b6258; margin:3px 0 0; }}
+  pre {{ background:#faf7f2; border:1px solid #e6ddd0; border-radius:10px; padding:10px; font-size:11px; overflow:auto; max-height:280px; white-space:pre-wrap; }}
+  .foot {{ font-size:11px; color:#6b6258; margin-top:8px; }}
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="hdr">
+      <div>
+        <h1 class="title">{title}</h1>
+        <p class="sub">{subtitle}</p>
+      </div>
+      <span class="badge">Twiggy Genie · {view_kind}</span>
+    </div>
+    <div id="content"><p class="sub">Waiting for host-mediated tool result via MCP Apps postMessage...</p></div>
+    <p class="foot">Simulated commerce · SafeCart &amp; ConfirmLock enforced server-side · No credentials exposed to UI resource.</p>
+  </div>
+<script>
+(function() {{
+  function esc(s) {{ return String(s).replace(/[&<>"]/g, function(c) {{ return ({{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}})[c]; }}); }}
+  window.addEventListener("message", function(ev) {{
+    var msg = ev.data || {{}};
+    if (msg.method === "ui/notifications/tool-result" && msg.params) {{
+      var el = document.getElementById("content");
+      if (el) el.innerHTML = "<pre>" + esc(JSON.stringify(msg.params, null, 2)) + "</pre>";
+    }}
+  }});
+  try {{ window.parent.postMessage({{ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {{ view: "{view_kind}" }} }}, "*"); }} catch (e) {{}}
+}})();
+</script>
+</body>
+</html>"""
+
+
 def _auth_error() -> dict[str, Any]:
     return {
         "ok": False,
@@ -100,6 +174,7 @@ def build_mcp_server(*, stateless_http: bool = True) -> FastMCP:
             "Enforces profile + persisted chat diet, allergen, budget, and ETA rules automatically. "
             "Returns matching dishes, applied constraints, and safe near-miss explanations if no exact match."
         ),
+        meta={"ui": {"resourceUri": "ui://twiggy-genie/recommendations"}},
     )
     def search_restaurants(
         query: str | None = None,
@@ -221,6 +296,7 @@ def build_mcp_server(*, stateless_http: bool = True) -> FastMCP:
             "Return the authenticated user's current cart, items, server-calculated total, ETA, "
             "active profile and persisted chat constraints, and any blocked items."
         ),
+        meta={"ui": {"resourceUri": "ui://twiggy-genie/cart"}},
     )
     def view_cart() -> dict[str, Any]:
         with get_session_factory()() as db:
@@ -235,6 +311,7 @@ def build_mcp_server(*, stateless_http: bool = True) -> FastMCP:
             "Validate the entire cart and create an immutable 5-minute order preview with a cryptographically "
             "random single-use confirmation_id. Flags requires_high_value_ack when total exceeds ₹2,000."
         ),
+        meta={"ui": {"resourceUri": "ui://twiggy-genie/preview"}},
     )
     def preview_order() -> dict[str, Any]:
         with get_session_factory()() as db:
@@ -269,6 +346,7 @@ def build_mcp_server(*, stateless_http: bool = True) -> FastMCP:
             "Track an authenticated user's order by order_id. Reconciles the 5-minute simulated lifecycle "
             "(PLACED -> ACCEPTED -> PREPARING -> OUT_FOR_DELIVERY -> DELIVERED) from persisted timestamps."
         ),
+        meta={"ui": {"resourceUri": "ui://twiggy-genie/tracking"}},
     )
     def track_order(order_id: str) -> dict[str, Any]:
         with get_session_factory()() as db:
@@ -290,6 +368,77 @@ def build_mcp_server(*, stateless_http: bool = True) -> FastMCP:
             if user is None:
                 return _auth_error()
             return cancel_order_service(db, user, order_id=order_id)
+
+    # Register real MCP Apps UI resources (sandboxed HTML, zero credentials)
+    @mcp.resource(
+        "ui://twiggy-genie/recommendations",
+        name="Twiggy Genie Recommendations View",
+        description=MCP_APP_RESOURCES["ui://twiggy-genie/recommendations"]["description"],
+        mime_type=MCP_APP_MIME_TYPE,
+        meta={"ui": {"csp": {"connectDomains": [], "resourceDomains": []}}},
+    )
+    def ui_recommendations() -> str:
+        return _render_mcp_app_html(
+            "recommendations",
+            "Twiggy Genie · Food Recommendations",
+            "SafeCart-verified restaurants, dishes, prices, ETAs, and declared allergen metadata.",
+        )
+
+    @mcp.resource(
+        "ui://twiggy-genie/meal-plan",
+        name="Twiggy Genie Meal Plan View",
+        description=MCP_APP_RESOURCES["ui://twiggy-genie/meal-plan"]["description"],
+        mime_type=MCP_APP_MIME_TYPE,
+        meta={"ui": {"csp": {"connectDomains": [], "resourceDomains": []}}},
+    )
+    def ui_meal_plan() -> str:
+        return _render_mcp_app_html(
+            "meal-plan",
+            "Twiggy Genie · Constraint-Aware Meal Plan",
+            "Multi-diner & smart combo options respecting diet, allergens, budget, and ETA.",
+        )
+
+    @mcp.resource(
+        "ui://twiggy-genie/cart",
+        name="Twiggy Genie Live Cart View",
+        description=MCP_APP_RESOURCES["ui://twiggy-genie/cart"]["description"],
+        mime_type=MCP_APP_MIME_TYPE,
+        meta={"ui": {"csp": {"connectDomains": [], "resourceDomains": []}}},
+    )
+    def ui_cart() -> str:
+        return _render_mcp_app_html(
+            "cart",
+            "Twiggy Genie · Live SafeCart",
+            "Authoritative PostgreSQL cart items, server-calculated total, and active policy checks.",
+        )
+
+    @mcp.resource(
+        "ui://twiggy-genie/preview",
+        name="Twiggy Genie ConfirmLock Preview",
+        description=MCP_APP_RESOURCES["ui://twiggy-genie/preview"]["description"],
+        mime_type=MCP_APP_MIME_TYPE,
+        meta={"ui": {"csp": {"connectDomains": [], "resourceDomains": []}}},
+    )
+    def ui_preview() -> str:
+        return _render_mcp_app_html(
+            "preview",
+            "Twiggy Genie · ConfirmLock Order Preview",
+            "Immutable 5-minute order preview — requires genuine user confirmation before placement.",
+        )
+
+    @mcp.resource(
+        "ui://twiggy-genie/tracking",
+        name="Twiggy Genie Order Tracking View",
+        description=MCP_APP_RESOURCES["ui://twiggy-genie/tracking"]["description"],
+        mime_type=MCP_APP_MIME_TYPE,
+        meta={"ui": {"csp": {"connectDomains": [], "resourceDomains": []}}},
+    )
+    def ui_tracking() -> str:
+        return _render_mcp_app_html(
+            "tracking",
+            "Twiggy Genie · Live Order Tracking & Receipt",
+            "5-stage simulated order timeline and evidence-backed order decision receipt.",
+        )
 
     return mcp
 

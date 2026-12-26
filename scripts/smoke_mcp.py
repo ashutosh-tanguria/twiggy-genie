@@ -72,6 +72,14 @@ async def run_smoke(base_url: str) -> int:
                 assert names == EXPECTED_TOOLS, f"Tool mismatch: {names ^ EXPECTED_TOOLS}"
                 print(f"  [OK] MCP list_tools: {len(names)} tools verified")
 
+                resources = await session.list_resources()
+                res_uris = [str(r.uri) for r in resources.resources]
+                assert len(res_uris) == 5, f"Expected 5 MCP App UI resources, got {len(res_uris)}"
+                rec_res = await session.read_resource("ui://twiggy-genie/recommendations")
+                rec_html = "".join(getattr(c, "text", "") for c in rec_res.contents)
+                assert "ui/notifications/tool-result" in rec_html and "Bearer" not in rec_html
+                print(f"  [OK] MCP Apps UI resources: {len(res_uris)} sandboxed HTML resources verified")
+
                 menu = _parse_json(await session.call_tool("get_menu", {"restaurant_id": "R001"}))
                 assert menu["ok"] and "description" not in menu["restaurant"]
                 print(f"  [OK] get_menu(R001): {menu['dish_count']} safe dishes, description stripped")
@@ -92,7 +100,9 @@ async def run_smoke(base_url: str) -> int:
                 placed = _parse_json(await session.call_tool("place_order", {"confirmation_id": cid}))
                 assert placed["ok"]
                 oid = placed["order"]["order_id"]
-                print(f"  [OK] place_order: {oid} ({placed['order']['status']})")
+                receipt = placed["order"].get("decision_receipt") or {}
+                assert receipt.get("confirmation_check", {}).get("single_use_consumed") is True
+                print(f"  [OK] place_order: {oid} ({placed['order']['status']}) + Decision Receipt verified")
 
                 replay = _parse_json(await session.call_tool("place_order", {"confirmation_id": cid}))
                 assert replay["ok"] and replay["idempotent_replay"] and replay["order"]["order_id"] == oid

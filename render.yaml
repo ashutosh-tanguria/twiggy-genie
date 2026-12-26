@@ -1,4 +1,4 @@
-# Render Blueprint for persistent public deployment of Twiggy Genie V1.1
+# Render Blueprint for persistent public deployment of Twiggy Genie V2.0
 # Persistent PostgreSQL + FastAPI/MCP Backend + Next.js Web Workspace
 # Set secret env vars (`LLM_API_KEY`, `WEB_ORIGIN`, `MCP_BASE_URL`, `NEXT_PUBLIC_API_BASE_URL`)
 # in the Render dashboard before deploying.

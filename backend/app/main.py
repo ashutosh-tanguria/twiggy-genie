@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -32,7 +33,9 @@ class ExactPathASGIRoute(BaseRoute):
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
+        req_id = request.headers.get("X-Request-ID") or f"req_{uuid.uuid4().hex[:12]}"
         response = await call_next(request)
+        response.headers.setdefault("X-Request-ID", req_id)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -51,8 +54,8 @@ def create_app() -> FastAPI:
             yield
 
     app = FastAPI(
-        title="Twiggy Genie API & MCP Server",
-        version="1.0.0",
+        title="Twiggy Genie V2.0 API & MCP Server",
+        version="2.0.0",
         lifespan=lifespan,
     )
 

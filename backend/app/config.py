@@ -28,6 +28,40 @@ CITY_CENTERS: dict[str, tuple[float, float]] = {
     "Pune": (18.51159, 73.87447),
 }
 
+# Curated manual location presets per supported city for Genie Compass (simulated ETA recalculation)
+CITY_NEIGHBORHOODS: dict[str, list[dict[str, object]]] = {
+    "Bengaluru": [
+        {"label": "City Centre (MG Road)", "lat": 12.96801, "lng": 77.58710},
+        {"label": "Indiranagar", "lat": 12.97840, "lng": 77.64080},
+        {"label": "Koramangala", "lat": 12.93520, "lng": 77.62450},
+    ],
+    "Mumbai": [
+        {"label": "City Centre (Bandra Kurla)", "lat": 19.05897, "lng": 72.87822},
+        {"label": "Bandra West", "lat": 19.05960, "lng": 72.82950},
+        {"label": "Powai", "lat": 19.11760, "lng": 72.90600},
+    ],
+    "Delhi": [
+        {"label": "City Centre (Connaught Place)", "lat": 28.62248, "lng": 77.21457},
+        {"label": "Hauz Khas", "lat": 28.54940, "lng": 77.20010},
+        {"label": "Saket", "lat": 28.52450, "lng": 77.20660},
+    ],
+    "Hyderabad": [
+        {"label": "City Centre (Abids)", "lat": 17.38923, "lng": 78.48036},
+        {"label": "Banjara Hills", "lat": 17.41560, "lng": 78.43470},
+        {"label": "Gachibowli", "lat": 17.44010, "lng": 78.34890},
+    ],
+    "Chennai": [
+        {"label": "City Centre (Nungambakkam)", "lat": 13.06893, "lng": 80.27467},
+        {"label": "Adyar", "lat": 13.00120, "lng": 80.25650},
+        {"label": "T. Nagar", "lat": 13.04180, "lng": 80.23410},
+    ],
+    "Pune": [
+        {"label": "City Centre (Camp)", "lat": 18.51159, "lng": 73.87447},
+        {"label": "Koregaon Park", "lat": 18.53620, "lng": 73.89400},
+        {"label": "Baner", "lat": 18.55900, "lng": 73.78680},
+    ],
+}
+
 SUPPORTED_DIETS: tuple[str, ...] = ("veg", "jain", "eggetarian", "nonveg")
 
 SUPPORTED_LLM_PROVIDERS: tuple[str, ...] = (

@@ -57,6 +57,7 @@ class Profile(Base):
     allergens: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     default_budget: Mapped[int] = mapped_column(Integer, nullable=False, default=500)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    personalization_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     preferences_cleared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
 
@@ -179,6 +180,7 @@ class Order(Base):
     placed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
     cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     simulation_duration_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=300)
+    decision_receipt_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
 
     user: Mapped[User] = relationship("User", back_populates="orders")
     items: Mapped[list[OrderItem]] = relationship("OrderItem", back_populates="order", cascade="all, delete-orphan", order_by="OrderItem.id")
@@ -238,3 +240,70 @@ class RevokedToken(Base):
 
     jti: Mapped[str] = mapped_column(String(64), primary_key=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+
+
+class IdempotencyRecord(Base):
+    __tablename__ = "idempotency_keys"
+
+    id: Mapped[str] = mapped_column(String(180), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    endpoint: Mapped[str] = mapped_column(String(96), nullable=False)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    response_json: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+
+
+class GroupSession(Base):
+    __tablename__ = "group_sessions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    host_user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    title: Mapped[str] = mapped_column(String(180), nullable=False, default="Group Dining Session")
+    city: Mapped[str] = mapped_column(String(64), nullable=False)
+    restaurant_id: Mapped[str | None] = mapped_column(String(16), ForeignKey("restaurants.id", ondelete="SET NULL"), nullable=True)
+    budget_cap: Mapped[int] = mapped_column(Integer, nullable=False, default=2000)
+    invite_code: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True, index=True)
+    invite_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="OPEN", index=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    pending_confirmation_id: Mapped[str | None] = mapped_column(String(96), nullable=True)
+    order_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow)
+
+    restaurant: Mapped[Restaurant | None] = relationship("Restaurant")
+    members: Mapped[list[GroupMember]] = relationship("GroupMember", back_populates="session", cascade="all, delete-orphan", order_by="GroupMember.id")
+    items: Mapped[list[GroupCartItem]] = relationship("GroupCartItem", back_populates="session", cascade="all, delete-orphan", order_by="GroupCartItem.id")
+
+
+class GroupMember(Base):
+    __tablename__ = "group_members"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    session_id: Mapped[str] = mapped_column(String(36), ForeignKey("group_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    display_name: Mapped[str] = mapped_column(String(120), nullable=False)
+    role: Mapped[str] = mapped_column(String(16), nullable=False, default="member")
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    session: Mapped[GroupSession] = relationship("GroupSession", back_populates="members")
+
+    __table_args__ = (
+        UniqueConstraint("session_id", "user_id", name="uq_group_members_session_user"),
+    )
+
+
+class GroupCartItem(Base):
+    __tablename__ = "group_cart_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    session_id: Mapped[str] = mapped_column(String(36), ForeignKey("group_sessions.id", ondelete="CASCADE"), nullable=False, index=True)
+    added_by_user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    dish_id: Mapped[str] = mapped_column(String(16), ForeignKey("dishes.id", ondelete="CASCADE"), nullable=False)
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    is_shared: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utcnow)
+
+    session: Mapped[GroupSession] = relationship("GroupSession", back_populates="items")
+    dish: Mapped[Dish] = relationship("Dish")
