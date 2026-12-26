@@ -86,6 +86,12 @@ export const api = {
 
   logout: () => apiFetch<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
 
+  createDemoToken: (payload: { diet: string; allergens: string[]; city: string; budget: number }) =>
+    apiFetch<{ token: string }>("/api/eval/token", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
   getProfile: () => apiFetch<Profile>("/api/profile"),
 
   updateProfile: (payload: Partial<Profile>) =>
@@ -403,7 +409,7 @@ export const api = {
       preview?: Record<string, unknown>;
     }>(`/api/groups/${encodeURIComponent(sessionId)}/preview`, { method: "POST" }),
 
-  approveGroup: (sessionId: string, confirmationId: string) =>
+  approveGroup: (sessionId: string, confirmationId: string, confirmHighValueStep = false) =>
     apiFetch<{
       ok: boolean;
       code?: string;
@@ -413,7 +419,11 @@ export const api = {
       order?: OrderView;
     }>(`/api/groups/${encodeURIComponent(sessionId)}/approve`, {
       method: "POST",
-      body: JSON.stringify({ confirmation_id: confirmationId }),
+      headers: { "Idempotency-Key": newIdempotencyKey("grp_approve") },
+      body: JSON.stringify({
+        confirmation_id: confirmationId,
+        confirm_high_value_step: confirmHighValueStep,
+      }),
     }),
 
   listConversations: () =>

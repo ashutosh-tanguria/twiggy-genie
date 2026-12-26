@@ -193,7 +193,7 @@ export function GroupDiningModal({ city, onClose, onOrderCreated }: GroupDiningM
     setBusy(true);
     setMsg(null);
     try {
-      const res = await api.approveGroup(active.session_id, previewConfId);
+      const res = await api.approveGroup(active.session_id, previewConfId, requiresSecondStep);
       if (res.requires_second_confirmation) {
         setRequiresSecondStep(true);
         setMsg({ kind: "ok", text: res.message || "Second high-value confirmation required." });
@@ -213,6 +213,9 @@ export function GroupDiningModal({ city, onClose, onOrderCreated }: GroupDiningM
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Group Dining"
       className="fixed inset-0 z-50 bg-charcoal/45 backdrop-blur-[1px] flex items-center justify-center p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();

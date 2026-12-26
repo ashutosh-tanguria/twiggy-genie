@@ -709,6 +709,29 @@ export function ChatWorkspace({
                 </button>
               ))}
             </div>
+
+            <details className="rounded-2xl border border-borderWarm bg-surface/90 p-3.5 text-left text-xs text-stoneMuted">
+              <summary className="cursor-pointer font-semibold text-charcoal select-none">
+                Try Genie · Quick 5-Step Judge Walkthrough
+              </summary>
+              <ol className="mt-2.5 space-y-1.5 list-decimal pl-4 leading-relaxed">
+                <li>
+                  <strong className="text-charcoal">Profile &amp; Food Passport:</strong> Review or edit your city ({profile.city}), diet ({profile.diet}), allergens, and budget anytime in <em>Profile &amp; Safety</em>.
+                </li>
+                <li>
+                  <strong className="text-charcoal">Natural-Language Discovery:</strong> Click any starter prompt above (English or Hinglish) to get grounded catalogue recommendations.
+                </li>
+                <li>
+                  <strong className="text-charcoal">Deterministic SafeCart:</strong> Try asking for a restricted dish or run <em>Genie Shield</em> from the sidebar — conflicts are blocked server-side.
+                </li>
+                <li>
+                  <strong className="text-charcoal">Cart &amp; ConfirmLock:</strong> Add dishes, click <em>Preview Order</em>, then explicitly confirm (orders &gt;₹2,000 require a second confirmation).
+                </li>
+                <li>
+                  <strong className="text-charcoal">External MCP:</strong> Open <em>MCP Connect</em> to copy the live Streamable HTTP <code>/mcp</code> URL and mint a scoped personal token.
+                </li>
+              </ol>
+            </details>
           </div>
         ) : (
           <div className="max-w-3xl mx-auto space-y-5">

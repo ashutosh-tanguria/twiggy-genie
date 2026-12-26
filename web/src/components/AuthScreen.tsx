@@ -31,7 +31,29 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
   const [allergens, setAllergens] = useState<string[]>(["peanut"]);
   const [budget, setBudget] = useState(500);
   const [loading, setLoading] = useState(false);
+  const [demoLoading, setDemoLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const handleInstantDemo = async () => {
+    setError(null);
+    setDemoLoading(true);
+    try {
+      const { token } = await api.createDemoToken({
+        diet: "veg",
+        allergens: ["peanut"],
+        city: "Bengaluru",
+        budget: 600,
+      });
+      setStoredToken(token);
+      const demoProfile = await api.getProfile();
+      onAuthenticated(demoProfile);
+    } catch (err) {
+      setStoredToken(null);
+      setError(err instanceof Error ? err.message : "Could not start isolated demo session");
+    } finally {
+      setDemoLoading(false);
+    }
+  };
 
   const toggleAllergen = (a: string) => {
     setAllergens((prev) => (prev.includes(a) ? prev.filter((x) => x !== a) : [...prev, a]));
@@ -309,7 +331,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || demoLoading}
               className="w-full py-2.5 px-4 rounded-xl bg-accent hover:bg-accent-hover disabled:opacity-60 text-white font-semibold text-sm flex items-center justify-center gap-2 transition shadow-sm"
             >
               <Sparkles className="w-4 h-4" />
@@ -320,6 +342,23 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                   : "Sign In to Genie"}
             </button>
           </form>
+
+          <div className="mt-4 pt-4 border-t border-borderWarm space-y-2">
+            <button
+              type="button"
+              disabled={loading || demoLoading}
+              onClick={handleInstantDemo}
+              className="w-full py-2 px-4 rounded-xl border border-orange-300 bg-accent-soft/70 hover:bg-orange-100 disabled:opacity-60 text-accent font-semibold text-xs flex items-center justify-center gap-2 transition"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              {demoLoading
+                ? "Creating isolated demo session..."
+                : "Try Genie Instantly (Isolated Demo Account · Veg, No Peanut, ₹600)"}
+            </button>
+            <p className="text-[11px] text-center text-stoneMuted">
+              Creates a disposable isolated account — no LLM API key or shared credentials needed.
+            </p>
+          </div>
 
           <p className="mt-4 text-[11px] text-stoneMuted text-center leading-relaxed">
             Simulated commerce environment — no real money or live restaurant delivery. The AI
