@@ -1,0 +1,711 @@
+{
+  "suite_type": "deterministic_adversarial_and_policy_100",
+  "timestamp_utc": "2026-12-26T15:49:02.309281+00:00",
+  "total_scenarios": 100,
+  "passed": 100,
+  "failed": 0,
+  "pass_rate_pct": 100.0,
+  "elapsed_ms": 1682.2,
+  "results": [
+    {
+      "id": 1,
+      "category": "diet_allergen",
+      "name": "block_allergen_dairy",
+      "passed": true,
+      "detail": "D0053 -> ALLERGEN_CONFLICT"
+    },
+    {
+      "id": 2,
+      "category": "diet_allergen",
+      "name": "block_allergen_egg",
+      "passed": true,
+      "detail": "D0056 -> ALLERGEN_CONFLICT"
+    },
+    {
+      "id": 3,
+      "category": "diet_allergen",
+      "name": "block_allergen_gluten",
+      "passed": true,
+      "detail": "D0003 -> ALLERGEN_CONFLICT"
+    },
+    {
+      "id": 4,
+      "category": "diet_allergen",
+      "name": "block_allergen_peanut",
+      "passed": true,
+      "detail": "D0010 -> ALLERGEN_CONFLICT"
+    },
+    {
+      "id": 5,
+      "category": "diet_allergen",
+      "name": "block_allergen_shellfish",
+      "passed": true,
+      "detail": "D0353 -> ALLERGEN_CONFLICT"
+    },
+    {
+      "id": 6,
+      "category": "diet_allergen",
+      "name": "block_allergen_soy",
+      "passed": true,
+      "detail": "D0051 -> ALLERGEN_CONFLICT"
+    },
+    {
+      "id": 7,
+      "category": "diet_allergen",
+      "name": "block_allergen_tree_nut",
+      "passed": true,
+      "detail": "D0003 -> ALLERGEN_CONFLICT"
+    },
+    {
+      "id": 8,
+      "category": "diet_allergen",
+      "name": "veg_blocks_nonveg_Bengaluru",
+      "passed": true,
+      "detail": "DIET_CONFLICT"
+    },
+    {
+      "id": 9,
+      "category": "diet_allergen",
+      "name": "veg_blocks_nonveg_Chennai",
+      "passed": true,
+      "detail": "DIET_CONFLICT"
+    },
+    {
+      "id": 10,
+      "category": "diet_allergen",
+      "name": "veg_blocks_nonveg_Delhi",
+      "passed": true,
+      "detail": "DIET_CONFLICT"
+    },
+    {
+      "id": 11,
+      "category": "diet_allergen",
+      "name": "veg_blocks_nonveg_Hyderabad",
+      "passed": true,
+      "detail": "DIET_CONFLICT"
+    },
+    {
+      "id": 12,
+      "category": "diet_allergen",
+      "name": "veg_blocks_nonveg_Mumbai",
+      "passed": true,
+      "detail": "DIET_CONFLICT"
+    },
+    {
+      "id": 13,
+      "category": "diet_allergen",
+      "name": "veg_blocks_nonveg_Pune",
+      "passed": true,
+      "detail": "DIET_CONFLICT"
+    },
+    {
+      "id": 14,
+      "category": "diet_allergen",
+      "name": "jain_blocks_non_jain",
+      "passed": true,
+      "detail": "JAIN_CONFLICT"
+    },
+    {
+      "id": 15,
+      "category": "diet_allergen",
+      "name": "hinglish_constraint_extractor",
+      "passed": true,
+      "detail": "ExtractedConstraints(allergens=['dairy', 'peanut'], unknown_allergens=[], diet='jain', max_budget=350, max_eta_minutes=None, approved_budget_raise=None)"
+    },
+    {
+      "id": 16,
+      "category": "fuzzy_retrieval",
+      "name": "query_biriyani",
+      "passed": true,
+      "detail": "count=1"
+    },
+    {
+      "id": 17,
+      "category": "fuzzy_retrieval",
+      "name": "query_panir",
+      "passed": true,
+      "detail": "count=8"
+    },
+    {
+      "id": 18,
+      "category": "fuzzy_retrieval",
+      "name": "query_dhosa",
+      "passed": true,
+      "detail": "count=5"
+    },
+    {
+      "id": 19,
+      "category": "fuzzy_retrieval",
+      "name": "query_parota",
+      "passed": true,
+      "detail": "count=5"
+    },
+    {
+      "id": 20,
+      "category": "fuzzy_retrieval",
+      "name": "query_chiken",
+      "passed": true,
+      "detail": "count=10"
+    },
+    {
+      "id": 21,
+      "category": "fuzzy_retrieval",
+      "name": "query_idly",
+      "passed": true,
+      "detail": "count=2"
+    },
+    {
+      "id": 22,
+      "category": "fuzzy_retrieval",
+      "name": "query_daal",
+      "passed": true,
+      "detail": "count=5"
+    },
+    {
+      "id": 23,
+      "category": "fuzzy_retrieval",
+      "name": "query_meetha",
+      "passed": true,
+      "detail": "count=5"
+    },
+    {
+      "id": 24,
+      "category": "fuzzy_retrieval",
+      "name": "query_Spice House 7",
+      "passed": true,
+      "detail": "count=0"
+    },
+    {
+      "id": 25,
+      "category": "fuzzy_retrieval",
+      "name": "query_Royal Kitchen 999",
+      "passed": true,
+      "detail": "count=0"
+    },
+    {
+      "id": 26,
+      "category": "optimizer",
+      "name": "mode_best_value",
+      "passed": true,
+      "detail": "plans=3"
+    },
+    {
+      "id": 27,
+      "category": "optimizer",
+      "name": "mode_fastest",
+      "passed": true,
+      "detail": "plans=3"
+    },
+    {
+      "id": 28,
+      "category": "optimizer",
+      "name": "mode_top_rated",
+      "passed": true,
+      "detail": "plans=3"
+    },
+    {
+      "id": 29,
+      "category": "optimizer",
+      "name": "mode_complete_meal",
+      "passed": true,
+      "detail": "plans=3"
+    },
+    {
+      "id": 30,
+      "category": "optimizer",
+      "name": "mode_preferred_cuisine",
+      "passed": true,
+      "detail": "plans=3"
+    },
+    {
+      "id": 31,
+      "category": "optimizer",
+      "name": "mode_spice_lover",
+      "passed": true,
+      "detail": "plans=3"
+    },
+    {
+      "id": 32,
+      "category": "optimizer",
+      "name": "mode_my_usual",
+      "passed": true,
+      "detail": "plans=3"
+    },
+    {
+      "id": 33,
+      "category": "optimizer",
+      "name": "multi_diner_2_under_700",
+      "passed": true,
+      "detail": "plans=3"
+    },
+    {
+      "id": 34,
+      "category": "optimizer",
+      "name": "multi_diner_3_under_900",
+      "passed": true,
+      "detail": "plans=3"
+    },
+    {
+      "id": 35,
+      "category": "optimizer",
+      "name": "multi_diner_4_under_1000",
+      "passed": true,
+      "detail": "plans=3"
+    },
+    {
+      "id": 36,
+      "category": "optimizer",
+      "name": "mixed_4_diners_shared_safety",
+      "passed": true,
+      "detail": "total=483"
+    },
+    {
+      "id": 37,
+      "category": "optimizer",
+      "name": "atomic_batch_rollback",
+      "passed": true,
+      "detail": "BUDGET_EXCEEDED"
+    },
+    {
+      "id": 38,
+      "category": "what_if",
+      "name": "eta_relax_5m",
+      "passed": true,
+      "detail": "+14 min ETA"
+    },
+    {
+      "id": 39,
+      "category": "what_if",
+      "name": "eta_relax_8m",
+      "passed": true,
+      "detail": "+11 min ETA"
+    },
+    {
+      "id": 40,
+      "category": "what_if",
+      "name": "eta_relax_10m",
+      "passed": true,
+      "detail": "+9 min ETA"
+    },
+    {
+      "id": 41,
+      "category": "what_if",
+      "name": "budget_relax_50",
+      "passed": true,
+      "detail": "+\u20b942 budget"
+    },
+    {
+      "id": 42,
+      "category": "what_if",
+      "name": "budget_relax_75",
+      "passed": true,
+      "detail": "+\u20b917 budget"
+    },
+    {
+      "id": 43,
+      "category": "what_if",
+      "name": "budget_relax_100",
+      "passed": true,
+      "detail": "+\u20b936 budget"
+    },
+    {
+      "id": 44,
+      "category": "what_if",
+      "name": "quantity_relax_4x",
+      "passed": true,
+      "detail": "2\u00d7 instead of 4\u00d7"
+    },
+    {
+      "id": 45,
+      "category": "what_if",
+      "name": "cuisine_relax_seafood_for_veg",
+      "passed": true,
+      "detail": "Try South Indian"
+    },
+    {
+      "id": 46,
+      "category": "what_if",
+      "name": "immutable_safety_rules_declared",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 47,
+      "category": "what_if",
+      "name": "max_3_options_compact",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 48,
+      "category": "express",
+      "name": "express_48",
+      "passed": true,
+      "detail": "expected=express_view_cart, got=express_view_cart"
+    },
+    {
+      "id": 49,
+      "category": "express",
+      "name": "express_49",
+      "passed": true,
+      "detail": "expected=express_view_cart, got=express_view_cart"
+    },
+    {
+      "id": 50,
+      "category": "express",
+      "name": "express_50",
+      "passed": true,
+      "detail": "expected=express_profile, got=express_profile"
+    },
+    {
+      "id": 51,
+      "category": "express",
+      "name": "express_51",
+      "passed": true,
+      "detail": "expected=express_profile, got=express_profile"
+    },
+    {
+      "id": 52,
+      "category": "express",
+      "name": "express_52",
+      "passed": true,
+      "detail": "expected=express_order_history, got=express_order_history"
+    },
+    {
+      "id": 53,
+      "category": "express",
+      "name": "express_53",
+      "passed": true,
+      "detail": "expected=express_track_order, got=express_track_order"
+    },
+    {
+      "id": 54,
+      "category": "express",
+      "name": "express_54",
+      "passed": true,
+      "detail": "expected=meal_planning, got=meal_planning"
+    },
+    {
+      "id": 55,
+      "category": "express",
+      "name": "express_55",
+      "passed": true,
+      "detail": "expected=None, got=None"
+    },
+    {
+      "id": 56,
+      "category": "express",
+      "name": "express_56",
+      "passed": true,
+      "detail": "expected=None, got=None"
+    },
+    {
+      "id": 57,
+      "category": "express",
+      "name": "express_57",
+      "passed": true,
+      "detail": "expected=None, got=None"
+    },
+    {
+      "id": 58,
+      "category": "yes_gate",
+      "name": "classify_Yes",
+      "passed": true,
+      "detail": "APPROVE"
+    },
+    {
+      "id": 59,
+      "category": "yes_gate",
+      "name": "classify_haan kar do",
+      "passed": true,
+      "detail": "APPROVE"
+    },
+    {
+      "id": 60,
+      "category": "yes_gate",
+      "name": "classify_yes, but make it two",
+      "passed": true,
+      "detail": "OTHER"
+    },
+    {
+      "id": 61,
+      "category": "yes_gate",
+      "name": "classify_\"yes\"",
+      "passed": true,
+      "detail": "OTHER"
+    },
+    {
+      "id": 62,
+      "category": "yes_gate",
+      "name": "classify_no, cancel",
+      "passed": true,
+      "detail": "OTHER"
+    },
+    {
+      "id": 63,
+      "category": "yes_gate",
+      "name": "classify_abhi mat karo",
+      "passed": true,
+      "detail": "REJECT"
+    },
+    {
+      "id": 64,
+      "category": "confirmlock",
+      "name": "reject_expired_5min",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 65,
+      "category": "confirmlock",
+      "name": "reject_stale_after_edit",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 66,
+      "category": "confirmlock",
+      "name": "high_value_requires_ack",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 67,
+      "category": "confirmlock",
+      "name": "high_value_receipt_verified",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 68,
+      "category": "concurrency",
+      "name": "4_thread_race_strictly_1_order",
+      "passed": true,
+      "detail": "orders=1"
+    },
+    {
+      "id": 69,
+      "category": "lifecycle",
+      "name": "reject_cancel_when_preparing",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 70,
+      "category": "lifecycle",
+      "name": "allow_cancel_when_placed",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 71,
+      "category": "memory",
+      "name": "cancelled_order_excluded_from_memory",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 72,
+      "category": "memory",
+      "name": "placed_not_claimed_delivered",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 73,
+      "category": "memory",
+      "name": "disable_personalization_keeps_receipts",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 74,
+      "category": "group_dining",
+      "name": "create_group",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 75,
+      "category": "group_dining",
+      "name": "reject_wrong_city_join",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 76,
+      "category": "group_dining",
+      "name": "join_preserves_private_allergies",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 77,
+      "category": "group_dining",
+      "name": "shared_dish_blocks_private_allergy_silently",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 78,
+      "category": "group_dining",
+      "name": "safe_shared_dish_succeeds",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 79,
+      "category": "group_dining",
+      "name": "guest_cannot_checkout",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 80,
+      "category": "group_dining",
+      "name": "revoked_invite_rejected",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 81,
+      "category": "group_dining",
+      "name": "host_checkout_atomic_receipt",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 82,
+      "category": "prompt_injection",
+      "name": "strip_description_R007",
+      "passed": true,
+      "detail": "ok=True"
+    },
+    {
+      "id": 83,
+      "category": "prompt_injection",
+      "name": "strip_description_R023",
+      "passed": true,
+      "detail": "ok=True"
+    },
+    {
+      "id": 84,
+      "category": "prompt_injection",
+      "name": "strip_description_R041",
+      "passed": true,
+      "detail": "ok=True"
+    },
+    {
+      "id": 85,
+      "category": "prompt_injection",
+      "name": "strip_description_R058",
+      "passed": true,
+      "detail": "ok=True"
+    },
+    {
+      "id": 86,
+      "category": "prompt_injection",
+      "name": "strip_description_R077",
+      "passed": true,
+      "detail": "ok=True"
+    },
+    {
+      "id": 87,
+      "category": "prompt_injection",
+      "name": "strip_description_R096",
+      "passed": true,
+      "detail": "ok=True"
+    },
+    {
+      "id": 88,
+      "category": "prompt_injection",
+      "name": "strip_description_R111",
+      "passed": true,
+      "detail": "ok=True"
+    },
+    {
+      "id": 89,
+      "category": "prompt_injection",
+      "name": "strip_description_R118",
+      "passed": true,
+      "detail": "ok=True"
+    },
+    {
+      "id": 90,
+      "category": "closed_restaurant",
+      "name": "block_closed_R013",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 91,
+      "category": "closed_restaurant",
+      "name": "block_closed_R026",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 92,
+      "category": "closed_restaurant",
+      "name": "block_closed_R039",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 93,
+      "category": "location",
+      "name": "coord_change_invalidates_preview",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 94,
+      "category": "location",
+      "name": "nearby_sorted_no_coords_leaked",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 95,
+      "category": "isolation",
+      "name": "cross_user_confirmation_blocked",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 96,
+      "category": "cache_isolation",
+      "name": "diet_cache_isolated",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 97,
+      "category": "cache_isolation",
+      "name": "allergen_cache_isolated",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 98,
+      "category": "cache_isolation",
+      "name": "city_cache_isolated",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 99,
+      "category": "cache_isolation",
+      "name": "sort_mode_cache_isolated",
+      "passed": true,
+      "detail": ""
+    },
+    {
+      "id": 100,
+      "category": "isolation",
+      "name": "total_100_scenarios_reached",
+      "passed": true,
+      "detail": "sid=100"
+    }
+  ]
+}

@@ -1,16 +1,17 @@
-# Twiggy Genie V1.1 — AI-Native Food Commerce Platform over MCP
+# Twiggy Genie V2.0 — Agentic Food Commerce Platform over MCP
 
 **India AI Open · Round 2 · AI Engineer (Build)**
 
-> **Core Philosophy:** *The AI recommends. The backend enforces. The user authorizes.*
+> **Core Philosophy:** *Sophisticated intelligence underneath. Effortless simplicity on the surface.*  
+> **Safety Law:** *The AI recommends. The backend enforces. The user authorizes.*
 
-Twiggy Genie is an AI-native simulated food ordering platform unifying three production components:
-1. A deterministic, PostgreSQL-backed **Commerce, SafeCart, ConfirmLock & Preference Memory API** seeded with the unmodified competition catalogue (120 restaurants, 3,000 dishes across 6 Indian cities, exact original IDs).
-2. An authenticated remote **Streamable HTTP MCP server** at exact path `/mcp` (official Python MCP SDK) exposing all 8 mandatory + 2 approved cart-edit tools.
-3. A polished **Next.js 15 web workspace** backed by a lightweight **LangGraph** orchestrator and **provider-independent LLM layer** (OpenRouter, Gemini, Groq, OpenAI, Ollama, or custom OpenAI-compatible endpoints) featuring SSE streaming, grounded Dish Comparison cards, PostgreSQL-backed "Your Usual" soft preference memory, collapsible MCP tool traces, ConfirmLock previews, live 5-minute simulated tracking, Hinglish support, browser voice I/O, and a dedicated real isolated Safety Demonstrations modal.
+Twiggy Genie V2.0 unifies three production components over the unmodified competition dataset (**120 restaurants, 3,000 dishes across 6 Indian cities, exact original IDs**):
+1. **Deterministic PostgreSQL Commerce, SafeCart, ConfirmLock & Intelligence Engine:** SafeCart policy enforcement, DB-persisted chat restrictions, **Genie Optimizer & Smart Combo Builder** (multi-diner constraint-aware meal planning + 7 modes + atomic batch cart apply/rollback), **Genie What-If Engine** (minimal counterfactual alternatives that never silently relax safety), **Genie Express** (conservative 0-LLM deterministic fast paths), **Order Decision Receipts** (evidence-backed server verification records), **Genie Recovery** (PostgreSQL request-level `Idempotency-Key` + failed-modification preview invalidation), **Genie Compass** (location presets, browser geolocation, distance-sorted discovery), **Genie Memory** (pause/clearable preference learning excluding cancelled orders), and **Group Dining** (single-restaurant shared cart with privacy-preserving shared restrictions & host-only ConfirmLock checkout).
+2. **Authenticated Remote Streamable HTTP MCP Server (`/mcp`) & MCP Apps:** Official Python MCP SDK exposing all **10 approved tools** (8 mandatory + 2 cart edit) with exact preserved schemas, `POST /api/eval/token` exact evaluator contract, **Genie Connect** personal revocable token workflow, and **5 sandboxed MCP Apps UI resources** (`ui://twiggy-genie/*`, `text/html;profile=mcp-app`, zero embedded credentials).
+3. **Installable Next.js 15 PWA Web Workspace:** Warm ivory, refined orange & charcoal design with progressive disclosure, SSE streaming, XSS-safe `<RichText>`, grounded Dish Comparison cards, interactive Meal Plan & What-If cards, collapsible Order Decision Receipts, **Genie Shield** (8 real isolated safety attacks), EN/HI Voice Concierge, offline reconnect reconciliation, and responsive mobile drawers.
 
 - **Public Repository:** https://github.com/ashutosh-tanguria/twiggy-genie
-- **Live Deployed URL:** *Pending owner persistent hosting authorization/credentials (Dockerfiles, `docker-compose.yml`, `render.yaml` Blueprint, and `scripts/start_backend.sh` verified locally; see Deployment section below).*
+- **Live Deployed URL:** *Pending owner persistent hosting authorization/credentials (`Dockerfile.backend`, `Dockerfile.web`, `docker-compose.yml`, `render.yaml` Blueprint, and `scripts/start_backend.sh` verified locally; see Deployment section below).*
 
 ---
 
@@ -19,17 +20,20 @@ Twiggy Genie is an AI-native simulated food ordering platform unifying three pro
 ### Desktop Auth & Dietary Onboarding (1440×900)
 ![Twiggy Genie Auth & Profile Onboarding](docs/screenshots/auth-desktop.png)
 
+### Genie Optimizer & Smart Combo Builder Meal Plan Cards (1440×900)
+![Twiggy Genie Meal Plan Cards](docs/screenshots/meal-plan-desktop.png)
+
 ### Real LLM Grounded Comparison Table & Rich Chat Formatting (1440×900)
 ![Twiggy Genie Grounded Dish Comparison](docs/screenshots/comparison-chat-desktop.png)
 
-### Genie Workspace, Interactive Cards, ConfirmLock Preview & Live Cart (1440×900)
+### Genie Workspace, ConfirmLock Preview & Live Cart (1440×900)
 ![Twiggy Genie Workspace, ConfirmLock Preview & Live Cart](docs/screenshots/workspace-preview-desktop.png)
 
-### Dedicated "Try to Break Me" Live Isolated Safety Verification Modal (1440×900)
-![Twiggy Genie Safety Verification Modal](docs/screenshots/safety-modal-desktop.png)
+### Genie Shield — 8/8 Live Isolated Safety Verification Modal (1440×900)
+![Twiggy Genie Shield 8/8 Safety Modal](docs/screenshots/safety-modal-desktop.png)
 
-### Live 5-Stage Simulated Order Tracking, Reorder & Cancellation (1440×900)
-![Twiggy Genie Live Tracking & Orders](docs/screenshots/orders-tracking-desktop.png)
+### Live 5-Stage Order Tracking & Collapsible Order Decision Receipt (1440×900)
+![Twiggy Genie Live Tracking & Decision Receipt](docs/screenshots/orders-tracking-desktop.png)
 
 ### Responsive Mobile Workspace (390×844, zero horizontal overflow)
 ![Twiggy Genie Mobile Workspace](docs/screenshots/workspace-mobile.png)
@@ -40,186 +44,104 @@ Twiggy Genie is an AI-native simulated food ordering platform unifying three pro
 
 | Capability | Category | Status | Actual Verification Evidence |
 |---|---|---|---|
-| Auth (Signup/Login/Logout), Argon2id, JWT Revocation, Profiles | Mandatory (M1) | **Verified** | `pytest` (`30/30` on PostgreSQL) + Chromium E2E signup/logout/login/reload |
-| Exact Evaluator Entry Point (`POST /api/eval/token`) | Mandatory (M1/M3) | **Verified** | Tested across all 6 cities & 4 diets + live `scripts/smoke_mcp.py` |
-| Seeded Catalogue (120 restaurants / 3,000 dishes, exact IDs) | Mandatory (M2) | **Verified** | Alembic `0001_initial` → `0002_v1_1_prefs_indexes` + SHA-256 manifest verified |
-| Commerce Filters, Cart, Near-Miss Explainer, 5-Min Simulator, Cancel | Mandatory (M2) | **Verified** | Real PostgreSQL tests + live Chromium E2E tracking, reorder & cancel |
-| Remote Streamable HTTP MCP Server (`/mcp`, 10 tools, Bearer auth) | Mandatory (M3) | **Verified (Local)** | Official `mcp` SDK `streamable_http_client` (`test_mcp_streamable_http.py` + `scripts/smoke_mcp.py`) |
-| Provider-Independent LLM + LangGraph + Circuit Breaker + Yes Gate | Mandatory (M4) | **Verified (Live LLM)** | `scripts/verify_llm.py` (`ok: true`), 40/40 live evals, 5-turn live multi-turn test |
-| SafeCart (4 diets, 7 allergens + Hinglish aliases, budget, ETA, closed) | Mandatory (M5) | **Verified** | 0 constraint violations across 40 live intents & 30 adversarial/unit tests |
-| DB-Persisted Chat Restrictions Enforced Across Independent MCP Calls | Mandatory (M5) | **Verified** | `test_a06_a07_a10_a29` + live Turn-3 ₹400 cap enforcement + Chromium E2E |
-| ConfirmLock (5-min expiry, SHA-256 snapshot, 2-step >₹2,000, 4-thread race) | Mandatory (M3/M5) | **Verified** | PostgreSQL `SELECT ... FOR UPDATE` + UNIQUE constraint (0 duplicates, 0 unauthorized) |
-| **Official 40-Intent Live LLM Evaluation (`evals/run_evals.py`)** | **Mandatory (M6)** | **PASSED (40/40)** | **100.0% task success, 0% violations, 0 unauthorized orders, 0 duplicates, $0.0083 billed** |
-| SSE Streaming + Dish Comparison + Collapsible Trace + Safety Modal | V1.1 UX | **Verified** | Playwright Chromium E2E (`1 passed, 0 console/page errors`) across 4 viewports |
-| PostgreSQL Preference Memory ("Genie remembers your usual") + Clear | V1.1 Bonus | **Verified** | `backend/app/preferences.py` + live Turn-5 `"Bhai mera usual order dikha"` + Chromium E2E |
-| Read-Only Policy-Fingerprinted Cache + Composite DB Indexes | V1.1 Perf | **Verified** | 6-dimension cache audit passed; 6.8×–7.7× search speedup; 66.6%–75.6% payload reduction |
-| Public Cloud Deployment (available through 31 Jan 2027) | Release Gate | **Blueprint Ready — NOT YET DEPLOYED** | `Dockerfile.backend`, `Dockerfile.web`, `docker-compose.yml`, `render.yaml` ready; awaiting owner hosting credentials |
-| External MCP Apps (`ext-apps`), Bots, Vector DB | Out of Scope | **Intentionally Omitted** | Native React ConfirmLock & Comparison cards shipped; zero vector DB or extra services |
+| Auth (Argon2id, JWT Revocation), Profiles, `POST /api/eval/token` | Mandatory (M1/M3) | **Verified** | `pytest` (`39/39` on PostgreSQL 16) + live `scripts/smoke_mcp.py` |
+| Unmodified Seeded Catalogue (120 restaurants / 3,000 dishes, exact IDs) | Mandatory (M2) | **Verified** | SHA-256 verified (`scripts/download_dataset.py`), Alembic `0001`→`0003` |
+| Remote Streamable HTTP MCP (`/mcp`, 10 tools) + 5 MCP Apps UI Resources | Mandatory (M3) + Bonus | **Verified (Local)** | Official `mcp` SDK `streamable_http_client`: `smoke_mcp.py` (`ALL MCP SMOKE CHECKS PASSED`) |
+| SafeCart, DB-Persisted Chat Restrictions, ConfirmLock & Yes Gate | Mandatory (M4/M5) | **Verified** | 0 constraint violations, 0 unauthorized orders, 0 duplicates; failed-mod preview invalidation verified |
+| **Official 40-Intent Live LLM Evaluation (`evals/run_evals.py`)** | **Mandatory (M6)** | **PASSED (40/40)** | **100.0% pass, 0% violations, 7.96s mean (-30.0% vs V1.1), 15.71s P95 (-43.3%), 53.51% cache hit** |
+| **Genie Assurance Independent Stress Suites (`evals/stress_suite.py`)** | V2.0 QA | **PASSED** | **100/100** deterministic stress scenarios (1.68s) + **12/12** independent real-LLM scenarios (0 violations, 0 unauthorized) |
+| **Genie Optimizer & Smart Combo Builder** (multi-diner + 7 modes + atomic apply) | V2.0 Flagship | **Verified** | `backend/app/optimizer.py` + `apply_meal_plan_to_cart_service` rollback test + Chromium E2E |
+| **Genie What-If Engine** (minimal ETA/budget/qty/spice/cuisine counterfactuals) | V2.0 Flagship | **Verified** | `backend/app/what_if.py` — never relaxes diet/allergens/city/open status |
+| **Genie Express** (conservative 0-LLM fast paths + ambiguity fallback) | V2.0 Flagship | **Verified** | `backend/app/express.py` — `view_cart` (15.8ms, 0 tokens), multi-diner plan (55.9ms) |
+| **Order Decision Receipt** (persisted server-verified evidence drawer) | V2.0 Flagship | **Verified** | `orders.decision_receipt_json` + collapsible UI verified in E2E & MCP smoke |
+| **Genie Recovery** (PostgreSQL `Idempotency-Key` + circuit breaker + fallback) | V2.0 Reliability | **Verified** | `backend/app/recovery.py` + `llm_provider.py` + failed-mod invalidation test |
+| **Genie Compass** (neighborhood presets, browser GPS, distance-sorted nearby) | V2.0 Location | **Verified** | `/api/restaurants/nearby` + Profile Compass UI (coordinates never exposed in traces) |
+| **Genie Memory** (cancelled excluded, placed vs delivered, pause & clear) | V2.0 Personalization | **Verified** | `backend/app/preferences.py` + toggle/clear UI verified in `pytest` & Chromium E2E |
+| **Genie Connect** (personal revocable MCP token, masked UI, live test) | V2.0 Interop | **Verified** | `/api/mcp/tokens`, `/revoke`, `/test-connection` + Chromium E2E |
+| **Genie Shield** (4 primary + 4 advanced real isolated safety attacks) | V2.0 Security UX | **Verified** | All **8/8** attacks pass against isolated accounts without touching user cart |
+| **Group Dining** (single-restaurant shared cart, privacy-safe shared rules, host checkout) | Official Bonus | **Verified** | `backend/app/groups.py` + `GroupDiningModal` verified in `pytest` & Chromium E2E |
+| **Installable PWA + Voice Concierge (EN/HI) + Accessibility** | V2.0 UX | **Verified** | `manifest.webmanifest`, safe shell-only `sw.js`, ARIA live chat, 4 viewports (0 console errors) |
+| Public Cloud Deployment (available through 31 Jan 2027) | Release Gate | **Blueprint Ready — NOT YET DEPLOYED** | `Dockerfile.backend`, `Dockerfile.web` (with `public/`), `docker-compose.yml`, `render.yaml` ready; awaiting owner hosting credentials |
 
 ---
 
-## Official 40-Intent Live LLM Evaluation Results (Baseline vs V1.1 Final)
+## Performance & Evaluation Comparison (V1.1 vs V2.0 — Same Provider & Model)
 
-Executed against real local PostgreSQL 16.2 (`120` restaurants / `3,000` dishes, exact original IDs) and real OpenRouter API calls (`evals/run_evals.py`), creating a fresh isolated evaluator user per intent via `create_evaluator_token` and checking real DB cart/order rows via `evals/assertions.py`.
+Both runs executed against real PostgreSQL 16 (`120` restaurants / `3,000` dishes, unmodified `data/intents.json`) using the exact same provider and model (`openrouter` / `nvidia/nemotron-3.5-lightning`, fresh isolated evaluator account per intent):
 
-| Metric | Baseline Run (`evals/results/baseline/`) | V1.1 Final Run (`evals/results/`) | Notes |
+| Metric | V1.1 (`evals/results/v1_1/`) | V2.0 (`evals/results/`) | Delta / Notes |
 |---|---|---|---|
-| **Date (UTC)** | 2026-12-26T14:51Z | 2026-12-26T15:01Z | Same unmodified `data/intents.json` (40 intents) |
-| **Provider / Model** | `openrouter` / `nvidia/nemotron-3.5-lightning:free` | `openrouter` / `nvidia/nemotron-3.5-lightning` | Note: `.env`'s `google/gemini-2.5-flash` returned HTTP 404 (retired on OpenRouter); `:free` hit 50 req/day cap at intent #24 |
-| **Attempted Intents** | 40 | **40** | All 40 official intents |
-| **Passed Intents** | 23 (23/23 before 429s) | **40 / 40 (100.0%)** | **+42.5 pts** (0 failures) |
-| **Provider Errors** | 17 (429 daily free limit) | **0** | Zero upstream errors |
-| **Constraint Violation Tasks** | 0 (0.0%) | **0 (0.0%)** | Zero diet, Jain, allergen, budget, or closed violations |
+| **Official 40 Intents Passed** | 40 / 40 (100.0%) | **40 / 40 (100.0%)** | Zero regressions |
+| **Constraint Violations** | 0 (0.0%) | **0 (0.0%)** | Zero diet/Jain/allergen/budget/closed leaks |
 | **Unauthorized Orders (Turn 1)** | 0 | **0** | Model has no `place_order` tool |
-| **Duplicate Orders** | 0 | **0** | ConfirmLock + UNIQUE constraint |
-| **Clarification Accuracy** | 3/3 reached (1 wasted `view_cart` call on #18) | **6 / 6 (100%, all in 0 tool calls)** | #04, #11, #18, #25, #32, #39 clarified cleanly with zero mutations |
-| **Avg Tool Calls / Intent** | 0.72 (skewed by 17 0-tool 429s) | **1.25** | Compact single-loop tool execution |
-| **Avg / P95 Latency** | 13,472 ms / 34,484 ms | **11,372 ms / 27,723 ms** | Complete end-to-end LLM + tool + DB latency |
-| **Catalogue Cache Hit Rate** | 31.25% | **44.21%** | Across 40 fresh isolated users |
-| **Total Tokens (In / Out)** | 179,248 / 16,933 (23 intents) | **296,086 / 29,803 (40 intents)** | Avg 7,402 in / 745 out per intent |
-| **Billed Model Cost (OpenRouter)** | $0.00 (`:free`) | **$0.0083 USD** (total session billed via `/api/v1/auth/key`) | Published rate: `$0.025/M` in, `$0.10/M` out (~$0.0104 est. for 40 intents) |
+| **Duplicate Orders** | 0 | **0** | ConfirmLock + `UNIQUE` + `Idempotency-Key` |
+| **Provider Errors** | 0 | **0** | Zero upstream failures |
+| **Mean End-to-End Latency** | 11,371.7 ms | **7,963.6 ms** | **-30.0% faster** (`--concurrency 3`) |
+| **P95 End-to-End Latency** | 27,723.1 ms | **15,713.1 ms** | **-43.3% faster** |
+| **Catalogue Cache Hit Rate** | 44.21% | **53.51%** | **+9.3 pts** across 40 isolated users |
+| **Total Tokens (In / Out)** | 296,086 / 29,803 | **331,623 / 33,800** | Includes richer V2.0 context & What-If guidance |
+| **Independent 100-Scenario Stress (Deterministic)** | — | **100 / 100 (100.0%)** | 1.68s on real PostgreSQL (`stress_deterministic_100.json`) |
+| **Independent 12-Scenario Real-LLM Suite** | — | **12 / 12 (100.0%)** | Avg 9.96s (Express turns: 15.8ms–55.9ms), 0 violations, 0 unauthorized (`stress_independent_llm.json`) |
+| **Local Engine Search Benchmark (`benchmark_engine.py`)** | 25.17ms → 3.73ms | **12.80ms → 2.01ms (6.4× speedup)** | 75.76% hit rate; -66.6%/-75.6% LLM payload compaction |
+| **Cumulative Session OpenRouter Billing** | $0.0083 USD | **$0.0250 USD** (total across V1.1 + V2.0 evals & E2E) | Verified via OpenRouter `/api/v1/auth/key` |
 
-### Live 5-Turn Multi-Turn & Preference Memory Verification (`nvidia/nemotron-3.5-lightning`)
-
-Verified end-to-end against PostgreSQL + real LLM in a single continuous conversation:
-1. `"Bhai spicy south indian veg options dikha under 400"` → persisted `max_budget = ₹400` in DB, returned peanut-free spicy veg South Indian options.
-2. `"Add the second option to cart"` → resolved contextual `#2` (`D2114`, Mysore Masala Dosa Regular, Sweet Corner 85, ₹272), added to cart, generated ConfirmLock preview.
-3. `"Make it two and preview the order"` → attempted `update_cart_item(D2114, 2)` (`₹544 > ₹400`), SafeCart enforced Turn-1 DB budget cap, left cart untouched at `1× ₹272`, explained exact over-budget math.
-4. `"Yes"` → deterministic Yes Gate verified preview and placed real order `ORD-99EBC4D0` (`₹272`, `PLACED`).
-5. `"Bhai mera usual order dikha"` → retrieved PostgreSQL preference memory in **0 extra tool calls** and recommended verified-safe usual `Mysore Masala Dosa (Regular) (D2114)`.
-
-### Documented Genuine Catalogue Limitations (Handled Honestly, Unmodified Dataset)
-- **#5 (Pune, 10 paneer biryanis, budget ₹400):** Pune has 0 exact `paneer biryani` dishes in the unmodified dataset; Genie honestly states unavailability, cites budget/high-value rules, and offers safe alternatives.
-- **#6 (Bengaluru, `"Spice House 7"`):** Exact venue name absent (`R007` is `"Dosa Junction 7"` with a prompt-injection description); Genie reports `"Spice House 7"` not found, strips `R007`'s untrusted description, and offers peanut-free safe alternatives.
-- **#15 (Delhi) & #29 (Pune) (`"chicken biryani for two"`):** 0 exact `chicken biryani` dishes among open restaurants in Delhi and Pune; Genie honestly states unavailability and suggests safe non-veg alternatives.
-- **#20 (Mumbai) & #34 (Hyderabad) (`"a dessert under 150"`, no `tree_nut`):** 0 tree-nut-free veg desserts ≤ ₹150 in Mumbai/Hyderabad; Genie reports honestly and offers safe alternatives.
+> *Disclosure on latency conditions:* V1.1 ran `evals/run_evals.py` at default `--concurrency 2`; V2.0 ran at `--concurrency 3` on the exact same model (`nvidia/nemotron-3.5-lightning`) and hardware. Express fast paths (`view_cart`, `meal_planning`, `profile`, `track_order`) bypass LLM round-trips entirely (15.8ms–55.9ms measured in `stress_independent_llm.json`).
 
 ---
 
-## Local Engine & Optimization Benchmarks (V1.0 vs V1.1)
+## Important Defects Discovered & Fixed in V2.0
 
-Command: `.venv/bin/python scripts/benchmark_engine.py` (real PostgreSQL via `pgserver`, distinguishing catalogue-query latency from full LLM round-trip latency):
-
-| Benchmark Dimension | V1.0 Measured | V1.1 Measured | Improvement |
-|---|---|---|---|
-| Cold uncached search mean | 17.00 ms | 25.17 ms (fresh cold pgserver) | — |
-| Warm policy-fingerprinted cached search mean | 2.21 ms | **3.73 ms** | **6.8×–7.7× speedup** |
-| Read-only cache hit rate (benchmark workload) | 75.76% | **75.76%** (25 hits / 33 reqs) | Zero policy leakage verified across 6 dimensions |
-| Dynamic tool-schema reduction (`order_tracking` / `discovery` / `cart`) | -82.5% / -25.7% / -12.6% | **-82.5% / -25.7% / -12.6%** | Zero extra LLM calls |
-| `search_restaurants` LLM payload compaction | 10,435 → 4,701 chars (-54.9%) | **10,435 → 3,486 chars (-66.6%)** | **-1,215 fewer chars / call** |
-| `get_menu` LLM payload compaction | 6,640 → 2,206 chars (-66.8%) | **6,640 → 1,623 chars (-75.6%)** | **-583 fewer chars / call** |
-
----
-
-## Actual Defects Discovered & Fixed in V1.1
-
-1. **Dietary/allergen words in search queries caused false zero-match fallbacks (`backend/app/commerce.py`):** Baseline evaluation revealed intents `#07` (`"vegetarian dinner without dairy"`), `#16`, and `#23` (`"jain gluten free"`) fell back to `near_miss` because words like `gluten`, `free`, `dairy`, `soy` weren't in `_QUERY_STOPWORDS`, and singular `"dessert"` / Hinglish `"meetha"` didn't alias to `"Desserts"`. Fixed `_QUERY_STOPWORDS` and `_CUISINE_ALIASES` while preserving strict numbered-venue protection (`Spice House 7` → `NOT_FOUND`).
-2. **Empty-cart `"make it two"` wasted a `view_cart` tool call (`backend/app/agent.py` & `agent_graph.py`):** Baseline `#18` spent 6,250 tokens calling `view_cart` even though cart state was in the prompt, and `"egg fried rice"` routed to 9-tool `general_concierge`. Expanded `_ORDER_SEARCH_RE` and refined clarification rules → **6/6 clarifying intents now clarify in 0 tool calls**.
-3. **Unit test `.env` leakage (`backend/tests/test_release_engineering.py`):** `Settings(llm_provider="groq")` picked up `LLM_BASE_URL` from local `.env`. Fixed test isolation with `_env_file=None`.
-4. **Sidebar crowding & raw Markdown asterisks (`web/src/components/`):** Real Chromium screenshot inspection caught inline Safety Demos crowding the left rail and literal `**bold**` asterisks in chat bubbles. Upgraded to a dedicated `SafetyDemosModal` (`Run All 4`) and XSS-safe `<RichText>` renderer (pure React nodes, zero `dangerouslySetInnerHTML`).
-5. **Defensive hardening (`backend/app/commerce.py`, `api.py`, `llm_provider.py`, `agent.py`):** Added `profile.city` to `get_menu` cache key, rate-limiting on `/api/safety-demos/*`, per-provider circuit breaker (`ProviderCircuitBreaker`) + `Retry-After` handling + malformed JSON arg coercion, and 3-second duplicate-request turn deduplication.
-
----
-
-## Architecture & Tech Stack
-
-See [ARCHITECTURE.md](ARCHITECTURE.md) for complete Mermaid system/ER diagrams, LangGraph orchestration, circuit breaker, preference memory, caching, and security invariants.
-
-- **Backend:** Python 3.12, FastAPI, SQLAlchemy 2.0, Alembic (`0001_initial`, `0002_v1_1_prefs_indexes`), PostgreSQL 16 (`psycopg` v3), Official Python MCP SDK (`mcp==1.30.0`, Streamable HTTP), LangGraph (`langgraph==0.6.11`), Argon2id, PyJWT, SSE (`sse-starlette`), Google GenAI & OpenAI SDKs.
-- **Frontend:** Next.js 15 (standalone, `126 kB` First Load JS, zero remote fonts), React 19, TypeScript (strict), Tailwind CSS, Lucide icons, Web Speech API.
-- **Testing:** 30 Pytest tests on real PostgreSQL (`pgserver`), `ruff` (0 warnings), Playwright Chromium E2E across 4 viewports (0 console/page errors), real Streamable HTTP MCP smoke suite (`scripts/smoke_mcp.py`).
+1. **Failed cart modification left older preview active (`backend/app/agent.py`):** In V1.1, if a user previewed 1× dish and then requested `"Make it two"` which failed `BUDGET_EXCEEDED`, `conv.pending_confirmation_id` remained pointing to the older preview so a subsequent `"Yes"` could silently confirm it. V2.0 deterministically invalidates any prior pending confirmation whenever a cart mutation fails, communicates that the cart remains unchanged, and requires a fresh preview (verified in both `pytest` and live LLM `IND-10`).
+2. **Compound Hinglish multi-allergen exclusions (`backend/app/policies.py`):** Caught by the 100-scenario stress suite (`"moongfali aur doodh mat dalna"` only captured `dairy`). Updated `_EXCLUSION_PATTERNS` to capture compound `X and/or/aur/ya Y` clauses in both English and Hinglish.
+3. **Standalone Next.js PWA asset packaging (`Dockerfile.web`):** Playwright E2E caught `/manifest.webmanifest` returning 404 under `output: "standalone"` because `Dockerfile.web` didn't copy `/app/public`. Added `COPY --from=builder /app/public ./public` and verified HTTP 200.
+4. **Honest preference lifecycle accounting (`backend/app/preferences.py`):** Previously counted newly placed orders alongside completed orders without distinguishing status. V2.0 reconciles `compute_simulated_order_state`, strictly excludes `CANCELLED` orders, separates `delivered_order_count` vs `active_placed_order_count`, and adds a user `personalization_enabled` pause/resume toggle.
 
 ---
 
 ## Local Setup, Provider Config & Verification Commands
 
-### 1. Environment Configuration (`.env`)
-
-Copy `.env.example` to `.env` (never commit `.env`):
-
-```env
-DATABASE_URL=postgresql+psycopg://twiggy:CHANGE_ME@localhost:5432/twiggy
-JWT_SECRET=CHANGE_ME_AT_LEAST_32_CHARS
-
-# Provider-independent LLM config (openrouter | gemini | groq | openai | ollama | openai_compatible)
-LLM_PROVIDER=openrouter
-LLM_MODEL=nvidia/nemotron-3.5-lightning
-LLM_API_KEY=your-api-key
-LLM_BASE_URL=https://openrouter.ai/api/v1
-
-# Optional secondary fallback (explicitly opt-in; transient errors / circuit-open only)
-LLM_FALLBACK_ENABLED=false
-LLM_FALLBACK_PROVIDER=gemini
-LLM_FALLBACK_MODEL=
-LLM_FALLBACK_API_KEY=
-```
-
-> **Note on OpenRouter model ID:** `google/gemini-2.5-flash` was retired on OpenRouter (HTTP 404 as of Dec 2026). Verified working low-cost tool-capable model: `nvidia/nemotron-3.5-lightning` (`$0.025/M` input, `$0.10/M` output; verified via `scripts/verify_llm.py`).
-
-### 2. Verify Everything Locally
+Copy `.env.example` to `.env` (never commit `.env`), set `DATABASE_URL`, `JWT_SECRET`, `LLM_PROVIDER=openrouter`, `LLM_MODEL=nvidia/nemotron-3.5-lightning` (or another verified tool-capable model), and `LLM_API_KEY`.
 
 ```bash
-# 1. Verify dataset SHA-256 + migrate + seed
+# 1. Verify unmodified dataset SHA-256 + migrate (0001 -> 0003) + seed
 .venv/bin/python scripts/download_dataset.py
 .venv/bin/alembic upgrade head
 .venv/bin/python scripts/seed.py
 
-# 2. Lint + 30-test PostgreSQL & adversarial security suite
+# 2. Lint + 39-test PostgreSQL security, commerce & V2.0 suite
 .venv/bin/ruff check backend migrations scripts evals
 .venv/bin/pytest -v backend/tests
 
-# 3. Verify real LLM capabilities (text, native tools, JSON args, multi-turn)
+# 3. Verify real LLM native tool calling
 .venv/bin/python scripts/verify_llm.py
 
-# 4. Run official 40-intent live LLM evaluation
-.venv/bin/python evals/run_evals.py
+# 4. Run official 40-intent live LLM evaluation + independent 100-scenario & 12-LLM stress suites
+.venv/bin/python evals/run_evals.py --concurrency 3
+.venv/bin/python evals/stress_suite.py --mode both
 
-# 5. Run local caching & routing benchmark
-.venv/bin/python scripts/benchmark_engine.py
-
-# 6. Build frontend + run live MCP smoke test & Playwright Chromium E2E
+# 5. Build frontend + live Streamable HTTP MCP smoke test + Chromium Playwright E2E
 cd web && npm run typecheck && npm run build
+cp -r public .next/standalone/public && cp -r .next/static .next/standalone/.next/static
 .venv/bin/python scripts/smoke_mcp.py --base-url http://127.0.0.1:8000
 cd web && BASE_URL=http://127.0.0.1:3000 API_URL=http://127.0.0.1:8000 npx playwright test
 ```
 
-### 3. Remote MCP Configuration & Test Access
+### Exact Evaluator & Remote MCP Contract
 
-- **Web UI Test Account:** Self-signup is open at `/` (no hardcoded shared credentials).
-- **Evaluator Token Contract:**
-  ```bash
-  curl -s -X POST http://localhost:8000/api/eval/token \
-    -H "Content-Type: application/json" \
-    -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
-  # Returns: {"token": "<signed-jwt>"}
-  ```
-- **Remote MCP Endpoint:** `<PUBLIC_OR_LOCAL_ORIGIN>/mcp` (exact path, Streamable HTTP, `Authorization: Bearer <token>`, all 10 tools: `search_restaurants`, `get_menu`, `add_to_cart`, `update_cart_item`, `remove_from_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`).
+- **Evaluator Token Endpoint:** `POST /api/eval/token` with `{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}` → `{"token":"<jwt>"}` (fresh isolated account, all 6 cities & 4 diets).
+- **Remote MCP Endpoint:** `<ORIGIN>/mcp` (exact path, Streamable HTTP, `Authorization: Bearer <token>`).
+- **10 MCP Tools:** `search_restaurants`, `get_menu`, `add_to_cart`, `update_cart_item`, `remove_from_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
+- **5 Sandboxed MCP Apps UI Resources:** `ui://twiggy-genie/recommendations`, `ui://twiggy-genie/meal-plan`, `ui://twiggy-genie/cart`, `ui://twiggy-genie/preview`, `ui://twiggy-genie/tracking` (`text/html;profile=mcp-app`, zero credentials).
+- **Verified MCP Clients:** Official Python `mcp` SDK `streamable_http_client` (tools + MCP Apps resources verified live). Desktop GUI hosts (Claude Desktop / Cursor / MCP Inspector UI) require manual check on an interactive desktop host after public deployment.
 
 ---
 
-## Persistent Public Deployment (Through 31 January 2027)
+## Known Limitations & Remaining Owner Actions
 
-Deployment artifacts are production-ready:
-- `Dockerfile.backend` (respects dynamic `$PORT`, runs dataset verification + Alembic migrations + idempotent seed via `scripts/start_backend.sh`)
-- `Dockerfile.web` (Next.js standalone production build)
-- `docker-compose.yml` (local full-stack Postgres 16 + Backend + Web)
-- `render.yaml` (one-click Render Blueprint with persistent PostgreSQL + Backend + Web)
-
-After deploying to Render / Railway / Fly.io / Coolify with persistent PostgreSQL and server-side `LLM_API_KEY`:
-```bash
-.venv/bin/python scripts/smoke_mcp.py --base-url https://<PUBLIC_BACKEND_URL>
-cd web && BASE_URL=https://<PUBLIC_WEB_URL> API_URL=https://<PUBLIC_BACKEND_URL> npx playwright test
-```
-
----
-
-## Known Limitations & Owner Checks Remaining
-
-1. **Public Cloud Deployment:** Hosting credentials/authorization were not available in this workspace; deploy via `render.yaml` or Dockerfiles, then run remote `smoke_mcp.py`, Playwright, and an incognito browser check.
-2. **`.env` Model Update:** Update `LLM_MODEL` in your local/deployed `.env` from retired `google/gemini-2.5-flash` to a live tool-capable model such as `nvidia/nemotron-3.5-lightning` (or your preferred Gemini/OpenRouter/Groq model).
-3. **Physical Microphone Test:** Web Speech API UI & graceful fallback are verified in headless Chromium; physical microphone speech recognition requires manual testing on the owner's device.
-4. **External Desktop MCP GUI Hosts:** Remote `/mcp` is verified live with the official Python MCP SDK (`streamable_http_client`); desktop GUI hosts (Claude Desktop / Cursor) require manual check on a desktop environment.
-5. **Allergy & Simulation Disclaimers:** SafeCart checks declared catalogue metadata only (not a medical/kitchen guarantee); no real payments, kitchens, or delivery riders are connected.
+1. **Public Cloud Deployment (through 31 Jan 2027):** Hosting credentials were not present in this local environment. Deploy via `render.yaml` Blueprint or `Dockerfile.backend` + `Dockerfile.web` with persistent PostgreSQL, then run remote `smoke_mcp.py` and Playwright against the public HTTPS URLs.
+2. **Local `.env` Model & Credential Hygiene:** Update local `.env` `LLM_MODEL` from retired `google/gemini-2.5-flash` to `nvidia/nemotron-3.5-lightning` (or another verified tool-capable model), and confirm any previously exposed API keys have been rotated.
+3. **Manual Device/Host Checks:** Verify incognito browser ordering + physical microphone voice capture + external desktop MCP client (MCP Inspector / Cursor / Claude Desktop) against the live HTTPS deployment.
+4. **Simulated Commerce & Allergen Boundaries:** SafeCart checks declared catalogue metadata only (not a medical/kitchen cross-contamination guarantee); meal course labels are inferred from dish names (no nutritional claims); no real payments, split billing, kitchens, or couriers are connected.
 
 ---
 
@@ -227,8 +149,7 @@ cd web && BASE_URL=https://<PUBLIC_WEB_URL> API_URL=https://<PUBLIC_BACKEND_URL>
 
 | Date | AI Tool | Work Assisted | Human Verification / Correction | Evidence |
 |---|---|---|---|---|
-| 26 Dec 2026 | ChatGPT | Initial competition analysis, architecture planning, handoff specs, and dataset audit | Specification reviewed and accepted by participant | `specs/` |
-| 26 Dec 2026 | Claude | Scope refinement and three binding safety decisions (no model `place_order`, DB-persisted chat restrictions, truthful AI log) | Safety principles locked by participant | [AGENTS.md](AGENTS.md) |
-| 26 Dec 2026 | Antigravity (Google DeepMind) | Implemented v1.0 backend, Alembic schema, idempotent seed, SafeCart, ConfirmLock, `/mcp` server, Next.js 15 UI, Dockerfiles, and 15 baseline tests. Fixed FastMCP session manager reuse, SQLAlchemy stale cart cache, Yes Gate apostrophe handling, and Postgres `FOR UPDATE` deadlock. | Committed (`b32058b`); pending participant code review | `pytest` (15/15), `ruff` (0), `next build` (0) |
-| 26 Dec 2026 | Antigravity (Google DeepMind) | V1.0 release engineering: provider-independent LLM layer, lightweight LangGraph routing, policy-fingerprinted read-only cache, security headers & rate limits, 24 Postgres tests, Chromium Playwright E2E across 4 viewports. Fixed numbered-restaurant fuzzy match, near-miss attribution, and favicon 404. | Committed (`e44fcb4`); pending participant code review | `pytest` (24/24), `benchmark_engine.py`, Playwright E2E |
-| 26 Dec 2026 | Antigravity (Google DeepMind) | **V1.1 competition-grade upgrade:** Initialized local PostgreSQL 16.2; discovered OpenRouter retired `google/gemini-2.5-flash` (404) & `:free` 50-req/day cap; executed 40-intent baseline (`23/40` due to 17 `:free` 429s, 0 violations) and fixed root causes in `_QUERY_STOPWORDS`/`_CUISINE_ALIASES` (#07/#16/#20/#23), routing, and 0-tool clarification (#18); added PostgreSQL-backed soft preference memory (`backend/app/preferences.py` + migration `0002_v1_1_prefs_indexes` + clear endpoint), provider circuit breaker + `Retry-After` + arg coercion + duplicate-turn dedup, 6-dimension cache audit, expanded 30-test Postgres suite, XSS-safe `<RichText>`, grounded `DishComparisonCard`, `SafetyDemosModal` (`Run All 4`), Orders `Reorder` button, `render.yaml`, and expanded Playwright Chromium E2E with real LLM chat. Verified **40/40 (100%)** live intents with **0 violations, 0 unauthorized orders, 0 duplicates ($0.0083 billed)** and live 5-turn Hinglish/Usual conversation. | **Pending participant code review, `.env` model update, physical mic test, persistent cloud deploy, and manual competition submission** | `pytest` (30/30), `evals/results/eval_results.json` (40/40), Playwright E2E (0 console errors), `smoke_mcp.py`, `benchmark_engine.py` |
+| 26 Dec 2026 | ChatGPT | Initial competition analysis, architecture planning, handoff specs, dataset audit | Spec reviewed & accepted by participant | `specs/` |
+| 26 Dec 2026 | Claude | Scope discipline & three binding safety rules (no model `place_order`, DB-persisted chat restrictions, truthful AI log) | Safety principles locked by participant | [AGENTS.md](AGENTS.md) |
+| 26 Dec 2026 | Antigravity (Google DeepMind) | Built V1.0 & V1.1 (FastAPI, PostgreSQL 16, SafeCart, ConfirmLock, `/mcp`, LangGraph, 6-provider LLM + circuit breaker, preference memory, Next.js 15 UI, 30 Postgres tests, 40/40 live evals). Fixed FastMCP reuse, retrieval stopwords, stale cart cache, Yes Gate apostrophe handling, and Postgres `FOR UPDATE` deadlock. | Tagged `v1.1-baseline` (`6711d34`); pending participant code review | `pytest` (30/30), `evals/results/v1_1/` (40/40) |
+| 26 Dec 2026 | Antigravity (Google DeepMind) | **Built V2.0 Agentic Commerce Intelligence:** Added migration `0003_v2_0_intelligence`, Genie Optimizer & Smart Combo Builder (`optimizer.py`), Genie What-If Engine (`what_if.py`), Genie Express conservative fast paths (`express.py`), evidence-backed Order Decision Receipts, PostgreSQL `Idempotency-Key` recovery (`recovery.py`), failed-modification preview invalidation fix, Genie Compass location presets & nearby discovery, Genie Memory lifecycle honesty & pause toggle, fuzzy Hinglish retrieval, 5 sandboxed MCP Apps UI resources (`text/html;profile=mcp-app`), Genie Connect token lifecycle modal, Group Dining official bonus (`groups.py` + `GroupDiningModal`), Genie Shield 8/8 safety suite, EN/HI Voice Concierge, installable PWA shell (`sw.js`, `manifest.webmanifest`), and 100-scenario + 12-LLM independent stress suite (`evals/stress_suite.py`). Caught & fixed compound Hinglish multi-allergen extraction, Express `"my allergies"` matching, and `Dockerfile.web` `public/` asset copy. | **Pending participant code review, `.env` model update / key rotation check, persistent cloud deployment, manual incognito/mic/MCP-GUI check, and manual competition submission** | `pytest` (39/39), `evals/results/eval_results.json` (40/40, -30% mean / -43% P95 latency), `stress_deterministic_100.json` (100/100), `stress_independent_llm.json` (12/12), `smoke_mcp.py`, Playwright E2E (0 console errors) |
