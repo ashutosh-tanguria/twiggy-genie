@@ -1,9 +1,9 @@
-# Twiggy Genie V3.0 — Architecture
+# Twiggy Genie V3.0.1 — Architecture
 
 > **Governing Principle:** *Advanced intelligence underneath. Effortless simplicity on the surface.*  
 > **Safety Law:** *The AI recommends. The backend enforces. The user authorizes.*
 
-Twiggy Genie V3.0 is a modular monolith serving both an installable Next.js 15 PWA and external MCP-compatible AI assistants through a single deterministic, PostgreSQL-backed commerce, Pareto optimization, counterfactual, trust, rescue, and policy engine.
+Twiggy Genie V3.0.1 is a modular monolith serving both an installable Next.js 15 PWA and external MCP-compatible AI assistants through a single deterministic, PostgreSQL-backed commerce, Pareto optimization, counterfactual, trust, rescue, and policy engine.
 
 ---
 
@@ -69,9 +69,10 @@ Defined in [backend/app/models.py](backend/app/models.py) and migrated via Alemb
 - Detects restaurant closure, price drift, cart/profile version skew, confirmation expiry, and group preview staleness; invalidates affected confirmations, generates safe replacements via the optimizer, and requires fresh user authorization before any placement.
 
 ### 3.5 Genie Secure Connect & Scoped MCP ([backend/app/auth.py](backend/app/auth.py), [backend/app/mcp_server.py](backend/app/mcp_server.py))
-- Enforces least-privilege scopes (`catalogue:read`, `cart:read`, `cart:write`, `orders:preview`, `orders:place`, `orders:track`, `orders:cancel`) per MCP tool via `mcp_current_scopes` ContextVar.
+- Enforces least-privilege scopes (`catalogue:read`, `cart:read`, `cart:write`, `orders:preview`, `orders:place`, `orders:track`, `orders:cancel`) per MCP tool via `mcp_current_scopes` ContextVar, rejects invalid/empty scope lists (`422`), and blocks personal MCP tokens from accessing REST/SSE endpoints (`403 MCP_TOKEN_REST_FORBIDDEN`) so read-only MCP tokens can never escalate privileges via REST.
 - Evaluator tokens (`POST /api/eval/token`) and standard access tokens preserve full backward-compatible 10-tool access; Genie's own LLM loop continues to exclude `place_order` and `acknowledge_high_value` completely.
 
-### 3.6 Commercial Provider Isolation & Observability ([backend/app/providers.py](backend/app/providers.py), [backend/app/observability.py](backend/app/observability.py))
+### 3.6 Commercial Provider Isolation, Concurrency & Observability ([backend/app/providers.py](backend/app/providers.py), [backend/app/observability.py](backend/app/observability.py), [backend/app/db.py](backend/app/db.py))
 - `CommerceProvider` Protocol keeps `SeededSimulationProvider` isolated from future commercial slots; `POST /api/eval/token` is unconditionally bound to `SIMULATION`.
-- OpenTelemetry span instrumentation, redacted structured JSON logs, `/healthz`, `/readyz`, and authenticated `/api/ops/metrics` expose operational health without leaking prompts, addresses, or credentials.
+- PostgreSQL connection pool (`pool_size=20`, `max_overflow=30`) pairs with immediate read-only auth connection release (`db.commit()` with `expire_on_commit=False`), short-lived per-tick SSE sessions, `FOR UPDATE` row locking with clean rollback on early rejection, and explicit `confirm_high_value_step=True` two-step approval on >₹2,000 individual and group orders.
+- OpenTelemetry span instrumentation, redacted structured JSON logs, `/healthz`, `/readyz`, and operationally-authorized `/api/ops/metrics` (`X-Ops-Key` / `role="ops"`) expose operational health without leaking prompts, addresses, or credentials.

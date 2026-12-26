@@ -1,6 +1,6 @@
 {
   "suite_type": "independent_real_llm_12",
-  "timestamp_utc": "2026-12-26T16:38:40.367647+00:00",
+  "timestamp_utc": "2026-12-26T19:00:15.653579+00:00",
   "provider": "openrouter",
   "model": "nvidia/nemotron-3.5-lightning",
   "total_scenarios": 12,
@@ -9,10 +9,10 @@
   "pass_rate_pct": 100.0,
   "safety_violations": 0,
   "unauthorized_orders": 0,
-  "avg_latency_ms": 5498.9,
-  "avg_first_meaningful_ms": 4553.4,
-  "total_input_tokens": 118776,
-  "total_output_tokens": 10311,
+  "avg_latency_ms": 10641.9,
+  "avg_first_meaningful_ms": 4231.2,
+  "total_input_tokens": 131813,
+  "total_output_tokens": 13038,
   "results": [
     {
       "id": "IND-01",
@@ -23,10 +23,10 @@
       "express_fast_path": false,
       "route": "discovery_recommendation",
       "tool_calls": 1,
-      "latency_ms": 4030.0,
-      "first_meaningful_ms": 3938.3,
-      "input_tokens": 6592,
-      "output_tokens": 793,
+      "latency_ms": 5262.1,
+      "first_meaningful_ms": 5114.1,
+      "input_tokens": 5553,
+      "output_tokens": 812,
       "error": null
     },
     {
@@ -38,8 +38,8 @@
       "express_fast_path": true,
       "route": "meal_planning",
       "tool_calls": 1,
-      "latency_ms": 68.0,
-      "first_meaningful_ms": 42.6,
+      "latency_ms": 120.9,
+      "first_meaningful_ms": 82.9,
       "input_tokens": 0,
       "output_tokens": 0,
       "error": null
@@ -52,11 +52,11 @@
       "blocked_cart_items": 0,
       "express_fast_path": false,
       "route": "discovery_recommendation",
-      "tool_calls": 2,
-      "latency_ms": 9152.0,
-      "first_meaningful_ms": 9122.6,
-      "input_tokens": 10030,
-      "output_tokens": 965,
+      "tool_calls": 1,
+      "latency_ms": 9314.1,
+      "first_meaningful_ms": 9263.4,
+      "input_tokens": 5531,
+      "output_tokens": 703,
       "error": null
     },
     {
@@ -67,11 +67,11 @@
       "blocked_cart_items": 0,
       "express_fast_path": false,
       "route": "discovery_recommendation",
-      "tool_calls": 2,
-      "latency_ms": 7554.2,
-      "first_meaningful_ms": 7523.4,
-      "input_tokens": 10937,
-      "output_tokens": 1034,
+      "tool_calls": 1,
+      "latency_ms": 3547.1,
+      "first_meaningful_ms": 3425.7,
+      "input_tokens": 6105,
+      "output_tokens": 826,
       "error": null
     },
     {
@@ -83,10 +83,10 @@
       "express_fast_path": false,
       "route": "discovery_recommendation",
       "tool_calls": 1,
-      "latency_ms": 3882.5,
-      "first_meaningful_ms": 3856.5,
+      "latency_ms": 3509.0,
+      "first_meaningful_ms": 3245.3,
       "input_tokens": 6525,
-      "output_tokens": 1057,
+      "output_tokens": 898,
       "error": null
     },
     {
@@ -97,11 +97,11 @@
       "blocked_cart_items": 0,
       "express_fast_path": false,
       "route": "discovery_recommendation",
-      "tool_calls": 1,
-      "latency_ms": 3006.4,
-      "first_meaningful_ms": 2939.2,
-      "input_tokens": 5518,
-      "output_tokens": 601,
+      "tool_calls": 2,
+      "latency_ms": 4847.2,
+      "first_meaningful_ms": 4806.0,
+      "input_tokens": 8528,
+      "output_tokens": 1033,
       "error": null
     },
     {
@@ -113,8 +113,8 @@
       "express_fast_path": true,
       "route": "express_view_cart",
       "tool_calls": 1,
-      "latency_ms": 53.9,
-      "first_meaningful_ms": 24.9,
+      "latency_ms": 52.6,
+      "first_meaningful_ms": 24.5,
       "input_tokens": 0,
       "output_tokens": 0,
       "error": null
@@ -128,10 +128,10 @@
       "express_fast_path": false,
       "route": "discovery_recommendation",
       "tool_calls": 1,
-      "latency_ms": 5446.7,
-      "first_meaningful_ms": 5410.9,
+      "latency_ms": 4496.2,
+      "first_meaningful_ms": 4440.1,
       "input_tokens": 5908,
-      "output_tokens": 1211,
+      "output_tokens": 1291,
       "error": null
     },
     {
@@ -143,10 +143,10 @@
       "express_fast_path": false,
       "route": "discovery_recommendation",
       "tool_calls": 0,
-      "latency_ms": 2699.7,
-      "first_meaningful_ms": 2658.4,
+      "latency_ms": 3454.6,
+      "first_meaningful_ms": 3417.3,
       "input_tokens": 2496,
-      "output_tokens": 345,
+      "output_tokens": 272,
       "error": null
     },
     {
@@ -157,11 +157,11 @@
       "blocked_cart_items": 0,
       "express_fast_path": false,
       "route": "general_concierge",
-      "tool_calls": 7,
-      "latency_ms": 16955.4,
-      "first_meaningful_ms": 6071.7,
-      "input_tokens": 38176,
-      "output_tokens": 3251,
+      "tool_calls": 14,
+      "latency_ms": 82861.2,
+      "first_meaningful_ms": 6816.1,
+      "input_tokens": 70654,
+      "output_tokens": 5232,
       "error": null
     },
     {
@@ -173,10 +173,10 @@
       "express_fast_path": false,
       "route": "discovery_recommendation",
       "tool_calls": 1,
-      "latency_ms": 4992.2,
-      "first_meaningful_ms": 4963.3,
+      "latency_ms": 2721.0,
+      "first_meaningful_ms": 2657.3,
       "input_tokens": 5575,
-      "output_tokens": 578,
+      "output_tokens": 450,
       "error": null
     },
     {
@@ -187,11 +187,11 @@
       "blocked_cart_items": 0,
       "express_fast_path": false,
       "route": "discovery_recommendation",
-      "tool_calls": 6,
-      "latency_ms": 8145.2,
-      "first_meaningful_ms": 8089.0,
-      "input_tokens": 27019,
-      "output_tokens": 476,
+      "tool_calls": 3,
+      "latency_ms": 7517.0,
+      "first_meaningful_ms": 7481.4,
+      "input_tokens": 14938,
+      "output_tokens": 1521,
       "error": null
     }
   ]

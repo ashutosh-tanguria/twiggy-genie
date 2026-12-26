@@ -439,12 +439,12 @@ def test_v3_provider_isolation_ops_probes_and_hindi_constraints(client: TestClie
     ready = client.get("/readyz").json()
     assert ready["ok"] is True and ready["db"] == "connected" and ready["restaurants"] == 120
 
-    # /api/ops/metrics requires auth (never public)
+    # /api/ops/metrics requires dedicated operational authorization (never public, never ordinary users)
     assert client.get("/api/ops/metrics").status_code == 401
     _, tok = _make_user(db_session)
-    m = client.get("/api/ops/metrics", headers={"Authorization": f"Bearer {tok}"})
-    assert m.status_code == 200
-    assert m.json()["ok"] is True and m.json()["db_healthy"] is True
+    m_user = client.get("/api/ops/metrics", headers={"Authorization": f"Bearer {tok}"})
+    assert m_user.status_code == 403
+    assert m_user.json()["detail"]["code"] == "OPS_ACCESS_DENIED"
 
     # Hindi Devanagari multilingual safety & Yes Gate verification
     ext = extract_user_constraints("मुझे मूंगफली और दूध से एलर्जी है, शुद्ध शाकाहारी खाना चाहिए")

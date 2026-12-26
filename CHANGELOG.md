@@ -1,5 +1,23 @@
 # Changelog — Twiggy Genie
 
+## V3.0.1 — Gold Release Hardening (27 Dec 2026)
+
+### CI, Packaging & Supply-Chain Security
+- **Portable Lockfile & Docker Build (`requirements.lock`, `pyproject.toml`, `Dockerfile.backend`, `.github/workflows/ci.yml`):** Removed non-portable local `-e file:///home/...` path from `requirements.lock`, declared explicit `opentelemetry-api` and `[build-system]` in `pyproject.toml`, regenerated `requirements.lock` via `uv pip compile`, added CI portability guard + `pip install --no-deps -e .` + Node 22 alignment; verified in a fresh Python 3.12 virtualenv.
+- **Zero npm Vulnerabilities (`web/package.json`, `web/package-lock.json`):** Patched transitive `postcss <=8.5.22` advisories (`GHSA-qx2v-qp2m-jg93`, `GHSA-6g55-p6wh-862q`, `GHSA-fxqj-rqcc-2cmp`, `GHSA-r28c-9q8g-f849`) cleanly via npm `overrides` (`postcss@^8.5.35`) with 0 breaking changes.
+- **Portability (`web/playwright.config.ts`):** Removed hardcoded local username path in favor of `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` / `os.homedir()`.
+
+### Security, Authorization & Concurrency Hardening
+- **Operational Authorization (`backend/app/auth.py`, `backend/app/api.py`, `backend/app/config.py`):** Restricted `/api/ops/metrics` to dedicated operational credentials (`X-Ops-Key` matching `OPS_API_KEY` or `role="ops"` token); regular authenticated users now receive `403 OPS_ACCESS_DENIED`.
+- **Scoped MCP Token Isolation & Validation (`backend/app/auth.py`, `backend/app/schemas.py`):** Blocked `typ="mcp_personal"` tokens from accessing REST & SSE endpoints (`403 MCP_TOKEN_REST_FORBIDDEN`) and rejected invalid/empty scope lists with HTTP `422`.
+- **ConfirmLock >₹2,000 Double-Click Protection (`backend/app/agent.py`, `backend/app/groups.py`, `web/src/components/GroupDiningModal.tsx`, `web/src/lib/api.ts`):** Enforced explicit `confirm_high_value_step=True`, `FOR UPDATE` confirmation locking, `IntegrityError` race recovery, and `Idempotency-Key` on group checkout so duplicate Step 1 clicks never bypass Step 2.
+- **50-VU Concurrency & SSE Pool Fixes (`backend/app/auth.py`, `backend/app/db.py`, `backend/app/api.py`, `backend/app/agent.py`, `backend/app/groups.py`):** Resolved a real FastAPI/SQLAlchemy QueuePool threadpool-starvation deadlock under 50 VUs (150 concurrent placement races) by releasing read-only auth connections immediately (`db.commit()` with `expire_on_commit=False`) and sizing PG pool `20/30`; refactored `/api/orders/{id}/stream` to use short-lived per-tick sessions; added `db.rollback()` on locked error returns.
+- **Food Passport & Observability Hardening (`backend/app/food_passport.py`, `backend/app/agent.py`, `backend/app/agent_graph.py`, `backend/app/main.py`):** Added 16 KB import cap, recursive sensitive-field scan, clean error handling on invalid `shared_diet`, live agent/provider/tool telemetry recording, SSE error redaction, and production CORS origin restriction.
+
+### Judge Experience & Regression Coverage
+- **Guided "Try Genie" First Experience (`web/src/components/AuthScreen.tsx`, `web/src/components/ChatWorkspace.tsx`):** Added one-click isolated demo login (disposable account via `/api/eval/token`, zero shared credentials or judge LLM key required) and a collapsible 5-step walkthrough guide.
+- **Regression Suite (`backend/tests/test_v3_0_1_gold_release_hardening.py`):** Added 6 new security, ConfirmLock, Food Passport, and independent Pareto-dominance reference tests (`54/54` PostgreSQL tests passing).
+
 ## V3.0 — Production Edition (26 Dec 2026)
 
 ### Intelligence, Trust & Safety Upgrades
