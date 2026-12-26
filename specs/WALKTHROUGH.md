@@ -51,9 +51,9 @@
 5. Open **Genie Shield** and run all 8 live isolated safety attacks.
 6. Preview & confirm a standard order and a >₹2,000 high-value order (showing 2-step confirmation + Order Decision Receipt + live 5-stage tracking).
 7. Demonstrate **Group Dining** (expiring invite, privacy-safe shared safety check, host-only checkout).
-8. Open **MCP Connect**, mint a scoped read-only token, show `INSUFFICIENT_SCOPE` & REST `403`, and show `scripts/verify_mcp_apps.py`.
+8. Open **MCP Connect**, mint a scoped read-only token, show `INSUFFICIENT_SCOPE` & REST `403`, and show `scripts/verify_mcp_apps.py` alongside live external **MCP Inspector v2.21.0** verification of all 4 tool-linked Apps (displaying raw structured results in rendered HTML).
 9. Show production evidence: `/readyz`, 50-VU load test (`0` duplicates/`0` errors), backup/restore, `0` npm vulnerabilities, and green GitHub Actions CI.
-10. Summarize honest limitations (simulated commerce, catalogue-declared allergens, desktop MCP GUI / physical mic checks).
+10. Summarize honest limitations (simulated commerce, catalogue-declared allergens, raw structured results rendered inside MCP App HTML, untested Claude Desktop / Cursor compatibility, Render free-tier cold starts, physical mic checks).
 
 ---
 
